@@ -2,6 +2,7 @@ package domain
 
 import "fmt"
 
+// SelectBest returns the cheapest available offer in the product's currency.
 func SelectBest(product Product, offers []Offer) (*Offer, error) {
 	if err := product.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid product: %w", err)

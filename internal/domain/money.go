@@ -19,10 +19,10 @@ func (m Money) Validate() error {
 	}
 	trimmed := strings.TrimSpace(m.Currency)
 	if trimmed == "" {
-		return fmt.Errorf("Currency must not be empty or whitespace")
+		return fmt.Errorf("invalid Currency: empty or whitespace")
 	}
 	if trimmed != m.Currency {
-		return fmt.Errorf("Currency must not have leading or trailing whitespace: %q", m.Currency)
+		return fmt.Errorf("invalid Currency: leading or trailing whitespace: %q", m.Currency)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// Product describes a product to check against provider offers.
 type Product struct {
 	ID               string
 	Title            string
@@ -12,13 +13,14 @@ type Product struct {
 	TargetPriceMinor *int64 // необязательная целевая цена
 }
 
+// Validate checks the product's required fields and optional target price.
 func (p Product) Validate() error {
 	if p.ID == "" || strings.TrimSpace(p.ID) != p.ID {
 		return fmt.Errorf("invalid ID: %q", p.ID)
 	}
 
 	if strings.TrimSpace(p.Title) == "" {
-		return fmt.Errorf("Title must not be empty or whitespace")
+		return fmt.Errorf("invalid Title: empty or whitespace")
 	}
 
 	if p.Currency == "" || strings.TrimSpace(p.Currency) != p.Currency {

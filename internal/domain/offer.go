@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// Offer is a provider's normalized product offer.
 type Offer struct {
 	ProductID    string
 	ProviderID   string
@@ -15,6 +16,7 @@ type Offer struct {
 	DeliveryDays int
 }
 
+// Validate checks the offer's required fields and value ranges.
 func (o Offer) Validate() error {
 	if o.ProductID == "" || strings.TrimSpace(o.ProductID) != o.ProductID {
 		return fmt.Errorf("invalid ProductID: %q", o.ProductID)
@@ -25,7 +27,7 @@ func (o Offer) Validate() error {
 	}
 
 	if strings.TrimSpace(o.Title) == "" {
-		return fmt.Errorf("Title must not be empty or whitespace")
+		return fmt.Errorf("invalid Title: empty or whitespace")
 	}
 
 	if err := o.Price.Validate(); err != nil {
