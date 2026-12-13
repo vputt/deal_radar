@@ -3,7 +3,7 @@ GO ?= go
 ARGS ?=
 BINARY ?= bin/deal-radar
 
-.PHONY: install build run format check test test-race
+.PHONY: install build run mock format check test test-race
 
 install: ## Скачать зависимости приложения и локальный линтер
 	$(GO) mod download
@@ -13,6 +13,9 @@ build: ## Собрать исполняемый файл
 
 run: ## Запустить приложение, дополнительные параметры передаются через ARGS
 	$(GO) run ./cmd/deal-radar $(ARGS)
+
+mock: ## Запустить локальный mock-сервер, параметры передаются через ARGS
+	$(GO) run ./cmd/mock-providers $(ARGS)
 
 format: ## Применить gofumpt и goimports
 	$(GO) tool golangci-lint fmt
