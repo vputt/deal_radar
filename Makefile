@@ -10,6 +10,7 @@ install: ## Скачать зависимости приложения и лок
 
 build: ## Собрать исполняемый файл
 	$(GO) build -trimpath -o $(BINARY) ./cmd/deal-radar
+	$(GO) build -trimpath -o bin/mock-providers ./cmd/mock-providers
 
 run: ## Запустить приложение, дополнительные параметры передаются через ARGS
 	$(GO) run ./cmd/deal-radar $(ARGS)

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"dealradar/internal/mockprovider"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,8 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"dealradar/internal/mockprovider"
 )
 
 func writeConfig(t *testing.T, url string, retry int, adapter string) string {

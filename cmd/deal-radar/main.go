@@ -3,10 +3,9 @@ package main
 
 import (
 	"context"
+	"dealradar/internal/cli"
 	"os"
 	"os/signal"
-
-	"dealradar/internal/cli"
 )
 
 func main() {

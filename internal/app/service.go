@@ -2,9 +2,8 @@ package app
 
 import (
 	"context"
-	"fmt"
-
 	"dealradar/internal/domain"
+	"fmt"
 )
 
 // Service собирает предложения источника и результат проверки товара
@@ -57,6 +56,7 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 	}
 	if fetchErr != nil {
 		productResult.Status = StatusFailed
+		//nolint:nilerr // Ошибка источника сохранена в результате проверки
 		return RunResult{
 			GeneratedAt: generatedAt,
 			Products:    []ProductResult{productResult},

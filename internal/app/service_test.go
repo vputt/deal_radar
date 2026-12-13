@@ -2,11 +2,10 @@ package app
 
 import (
 	"context"
+	"dealradar/internal/domain"
 	"errors"
 	"testing"
 	"time"
-
-	"dealradar/internal/domain"
 )
 
 type fakeSource struct {

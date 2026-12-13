@@ -2,12 +2,11 @@
 package report
 
 import (
+	"dealradar/internal/app"
 	"errors"
 	"fmt"
 	"io"
 	"time"
-
-	"dealradar/internal/app"
 )
 
 // WriteText записывает результат проверки в текстовом формате

@@ -2,13 +2,12 @@ package report
 
 import (
 	"bytes"
+	"dealradar/internal/app"
+	"dealradar/internal/domain"
 	"errors"
 	"strings"
 	"testing"
 	"time"
-
-	"dealradar/internal/app"
-	"dealradar/internal/domain"
 )
 
 func sampleResult() app.RunResult {

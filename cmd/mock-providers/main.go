@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"dealradar/internal/mockprovider"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,8 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-
-	"dealradar/internal/mockprovider"
 )
 
 const defaultAddress = "127.0.0.1:8000"
@@ -34,11 +33,13 @@ func runCommand(ctx context.Context, args []string, stderr io.Writer) int {
 		return 2
 	}
 
-	listener, err := net.Listen("tcp", address)
+	var listenConfig net.ListenConfig
+	listener, err := listenConfig.Listen(ctx, "tcp", address)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "listen on %s: %v\n", address, err)
 		return 1
 	}
+	_, _ = fmt.Fprintf(stderr, "mock provider listening on %s\n", listener.Addr())
 	if err := run(ctx, listener, mockprovider.NewHandler()); err != nil {
 		_, _ = fmt.Fprintf(stderr, "mock provider server: %v\n", err)
 		return 1

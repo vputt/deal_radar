@@ -3,19 +3,18 @@ package cli
 import (
 	"bytes"
 	"context"
-	"errors"
-	"flag"
-	"fmt"
-	"io"
-	"os"
-	"time"
-
 	"dealradar/internal/app"
 	"dealradar/internal/config"
 	"dealradar/internal/domain"
 	"dealradar/internal/httpclient"
 	"dealradar/internal/provider"
 	"dealradar/internal/report"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"time"
 )
 
 const maxConfigBytes = 1 << 20
@@ -81,7 +80,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func loadConfig(path string) (cfg config.Config, err error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) //nolint:gosec // Путь к конфигурации явно передан пользователем через флаг
 	if err != nil {
 		return config.Config{}, fmt.Errorf("open config: %w", err)
 	}

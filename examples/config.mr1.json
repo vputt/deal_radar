@@ -1,0 +1,17 @@
+{
+  "timeoutMs": 1000,
+  "retryCount": 0,
+  "products": [
+    {
+      "id": "headphones-x",
+      "title": "Wireless Headphones X",
+      "currency": "RUB"
+    }
+  ],
+  "providers": [
+    {
+      "id": "provider-a",
+      "url": "http://127.0.0.1:8000/provider-a/{productId}"
+    }
+  ]
+}
