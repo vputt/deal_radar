@@ -5,16 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"time"
 )
 
 const maxResponseBytes = 1 << 20
+const retryDelay = 100 * time.Millisecond
 
 // Client выполняет HTTP-запросы с ограничением времени для каждой попытки
 type Client struct {
 	httpClient *http.Client
 	timeout    time.Duration
+	retryCount int
+	wait       func(context.Context, time.Duration) error
 }
 
 // Response содержит тело ответа и число выполненных запросов
@@ -23,18 +27,21 @@ type Response struct {
 	Attempts int
 }
 
-// New проверяет HTTP-клиент и время одной попытки
-func New(client *http.Client, timeout time.Duration) (*Client, error) {
+// New проверяет HTTP-клиент, время попытки и число повторов
+func New(client *http.Client, timeout time.Duration, retryCount int) (*Client, error) {
 	if client == nil {
 		return nil, fmt.Errorf("HTTP client is nil")
 	}
 	if timeout <= 0 {
 		return nil, fmt.Errorf("HTTP timeout must be positive")
 	}
-	return &Client{httpClient: client, timeout: timeout}, nil
+	if retryCount < 0 || retryCount == math.MaxInt {
+		return nil, fmt.Errorf("invalid retryCount: %d", retryCount)
+	}
+	return &Client{httpClient: client, timeout: timeout, retryCount: retryCount, wait: waitRetry}, nil
 }
 
-// NewHTTPClient создаёт клиент с повторным использованием соединений и без переходов по redirect
+// NewHTTPClient создает клиент с повторным использованием соединений и без переходов по redirect
 func NewHTTPClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	return &http.Client{
@@ -45,8 +52,32 @@ func NewHTTPClient() *http.Client {
 	}
 }
 
-// Get выполняет один GET-запрос и ограничивает размер успешного ответа
+// Get выполняет GET-запрос с повторами временных ошибок
 func (c *Client) Get(ctx context.Context, address string) (Response, error) {
+	var attempts int
+	for {
+		if err := ctx.Err(); err != nil {
+			return Response{Attempts: attempts}, err
+		}
+		result, err := c.getOnce(ctx, address)
+		attempts += result.Attempts
+		result.Attempts = attempts
+		if err == nil {
+			return result, nil
+		}
+		if parentErr := ctx.Err(); parentErr != nil {
+			return Response{Attempts: attempts}, errors.Join(parentErr, err)
+		}
+		if attempts > c.retryCount || !shouldRetry(err) {
+			return Response{Attempts: attempts}, err
+		}
+		if err := c.wait(ctx, retryDelay); err != nil {
+			return Response{Attempts: attempts}, err
+		}
+	}
+}
+
+func (c *Client) getOnce(ctx context.Context, address string) (Response, error) {
 	if parentErr := ctx.Err(); parentErr != nil {
 		return Response{}, parentErr
 	}

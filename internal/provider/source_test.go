@@ -24,7 +24,7 @@ func makeSource(t *testing.T, client *http.Client, timeout time.Duration, rawURL
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpClient, err := httpclient.New(client, timeout)
+	httpClient, err := httpclient.New(client, timeout, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestHTTPSourceRejectsInvalidDecoderOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := httpclient.New(server.Client(), time.Second)
+	client, err := httpclient.New(server.Client(), time.Second, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestNewHTTPSourceRejectsInvalidDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := httpclient.New(http.DefaultClient, time.Second)
+	client, err := httpclient.New(http.DefaultClient, time.Second, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

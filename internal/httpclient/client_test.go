@@ -15,7 +15,7 @@ import (
 
 func testClient(t *testing.T, client *http.Client, timeout time.Duration) *Client {
 	t.Helper()
-	result, err := New(client, timeout)
+	result, err := New(client, timeout, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,11 +188,11 @@ func TestGetClosesBodyAndPreservesErrors(t *testing.T) {
 }
 
 func TestNewRejectsInvalidArguments(t *testing.T) {
-	if _, err := New(nil, time.Second); err == nil {
+	if _, err := New(nil, time.Second, 0); err == nil {
 		t.Fatal("nil client accepted")
 	}
 	for _, timeout := range []time.Duration{0, -time.Second} {
-		if _, err := New(http.DefaultClient, timeout); err == nil {
+		if _, err := New(http.DefaultClient, timeout, 0); err == nil {
 			t.Fatalf("timeout %s accepted", timeout)
 		}
 	}

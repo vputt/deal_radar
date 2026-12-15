@@ -49,7 +49,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	httpClient := httpclient.NewHTTPClient()
 	defer httpClient.CloseIdleConnections()
-	client, err := httpclient.New(httpClient, cfg.Timeout)
+	client, err := httpclient.New(httpClient, cfg.Timeout, cfg.RetryCount)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
