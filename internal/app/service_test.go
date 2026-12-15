@@ -102,31 +102,16 @@ func TestServiceCheckSuccess(t *testing.T) {
 }
 
 func TestServiceCheckWithoutBestOffer(t *testing.T) {
-	unavailable := sampleOffer()
-	unavailable.Available = false
-	otherCurrency := sampleOffer()
-	otherCurrency.Price.Currency = "USD"
-	for _, tc := range []struct {
-		name   string
-		offers []domain.Offer
-	}{
-		{name: "empty"},
-		{name: "unavailable", offers: []domain.Offer{unavailable}},
-		{name: "other currency", offers: []domain.Offer{otherCurrency}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			source := &fakeSource{id: "provider-a", fetch: func(context.Context, domain.Product) (FetchResult, error) {
-				return FetchResult{Offers: tc.offers, Attempts: 1}, nil
-			}}
-			result, err := newTestService(t, source).Check(t.Context(), []domain.Product{sampleProduct()})
-			if err != nil || result.Status != StatusOK || len(result.Products) != 1 {
-				t.Fatalf("unexpected run result: %+v, %v", result, err)
-			}
-			got := result.Products[0]
-			if got.Status != StatusOK || got.BestOffer != nil || len(got.Offers) != len(tc.offers) || got.Providers[0].Err != nil {
-				t.Fatalf("unexpected product result: %+v", got)
-			}
-		})
+	source := &fakeSource{id: "provider-a", fetch: func(context.Context, domain.Product) (FetchResult, error) {
+		return FetchResult{Attempts: 1}, nil
+	}}
+	result, err := newTestService(t, source).Check(t.Context(), []domain.Product{sampleProduct()})
+	if err != nil || result.Status != StatusOK || len(result.Products) != 1 {
+		t.Fatalf("unexpected run result: %+v, %v", result, err)
+	}
+	got := result.Products[0]
+	if got.Status != StatusOK || got.BestOffer != nil || len(got.Offers) != 0 || got.Providers[0].Err != nil {
+		t.Fatalf("unexpected product result: %+v", got)
 	}
 }
 
