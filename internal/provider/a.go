@@ -2,11 +2,9 @@
 package provider
 
 import (
-	"bytes"
-	"dealradar/internal/domain"
-	"encoding/json"
 	"fmt"
-	"io"
+
+	"dealradar/internal/domain"
 )
 
 type responseA struct {
@@ -22,17 +20,9 @@ type responseA struct {
 
 // DecodeA преобразует ответ Provider A в доменное предложение
 func DecodeA(body []byte, productID, providerID string) ([]domain.Offer, error) {
-	decoder := json.NewDecoder(bytes.NewReader(body))
 	var response *responseA
-	if err := decoder.Decode(&response); err != nil {
+	if err := decodeJSON(body, &response); err != nil {
 		return nil, fmt.Errorf("decode Provider A response: %w", err)
-	}
-	var extra json.RawMessage
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return nil, fmt.Errorf("provider A response contains multiple JSON values")
-		}
-		return nil, fmt.Errorf("decode trailing Provider A data: %w", err)
 	}
 	if response == nil {
 		return nil, nil
