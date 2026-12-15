@@ -5,36 +5,116 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sync"
+	"time"
 )
+
+const slowDelay = 2 * time.Second
+const maxRetryCases = 1024
+
+type retryKey struct {
+	providerID string
+	productID  string
+	caseID     string
+}
 
 // NewHandler создаёт HTTP-обработчик локального провайдера
 func NewHandler() http.Handler {
-	offers := providerAOffers()
+	a, b, c := providerAOffers(), providerBOffers(), providerCOffers()
+	var mu sync.Mutex
+	retried := make(map[retryKey]struct{})
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /provider-a/{productId}", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
+	for _, providerID := range []string{"provider-a", "provider-b", "provider-c"} {
+		mux.HandleFunc("GET /"+providerID+"/{productId}", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				w.Header().Set("Allow", http.MethodGet)
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
 
-		productID := r.PathValue("productId")
-		offer, ok := offers[productID]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		offer.ProductID = productID
-		body, err := json.Marshal(offer)
-		if err != nil {
-			http.Error(w, "cannot encode provider response", http.StatusInternalServerError)
-			return
-		}
+			productID := r.PathValue("productId")
+			var response any
+			var ok bool
+			switch providerID {
+			case "provider-a":
+				response, ok = a[productID]
+			case "provider-b":
+				response, ok = b[productID]
+			case "provider-c":
+				response, ok = c[productID]
+			}
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
 
-		w.Header().Set("Content-Type", "application/json")
-		if _, err := w.Write(body); err != nil { //nolint:gosec // тело формируется из фиксированных данных mock-сервера
-			log.Printf("write mock provider response: %v", err)
-		}
-	})
+			switch r.URL.Query().Get("scenario") {
+			case "":
+			case "empty":
+				switch providerID {
+				case "provider-a":
+					response = nil
+				case "provider-b":
+					response = responseB{Items: []itemB{}}
+				case "provider-c":
+					response = responseC{Offers: []offerC{}}
+				}
+			case "invalid":
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := w.Write([]byte("{")); err != nil { //nolint:gosec // Ответ содержит фиксированный поврежденный JSON
+					log.Printf("write invalid mock response: %v", err)
+				}
+				return
+			case "429":
+				http.Error(w, "too many requests", http.StatusTooManyRequests)
+				return
+			case "500":
+				http.Error(w, "provider failure", http.StatusInternalServerError)
+				return
+			case "slow":
+				timer := time.NewTimer(slowDelay)
+				defer timer.Stop()
+				select {
+				case <-r.Context().Done():
+					return
+				case <-timer.C:
+				}
+				if r.Context().Err() != nil {
+					return
+				}
+			case "retry":
+				caseID := r.URL.Query().Get("caseId")
+				if len(caseID) > 64 {
+					http.Error(w, "caseId is too long", http.StatusBadRequest)
+					return
+				}
+				key := retryKey{providerID: providerID, productID: productID, caseID: caseID}
+				mu.Lock()
+				_, seen := retried[key]
+				first := !seen
+				full := first && len(retried) >= maxRetryCases
+				if first && !full {
+					retried[key] = struct{}{}
+				}
+				mu.Unlock()
+				if full {
+					http.Error(w, "too many retry cases", http.StatusServiceUnavailable)
+					return
+				}
+				if first {
+					http.Error(w, "temporary provider failure", http.StatusInternalServerError)
+					return
+				}
+			default:
+				http.Error(w, "unknown scenario", http.StatusBadRequest)
+				return
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			if err := json.NewEncoder(w).Encode(response); err != nil {
+				log.Printf("encode mock provider response: %v", err)
+			}
+		})
+	}
 	return mux
 }

@@ -14,6 +14,7 @@ type responseA struct {
 func providerAOffers() map[string]responseA {
 	return map[string]responseA{
 		"headphones-x": {
+			ProductID:    "headphones-x",
 			ProviderID:   "provider-a",
 			Title:        "Wireless Headphones X",
 			Price:        749000,

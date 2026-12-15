@@ -1,100 +1,162 @@
 package mockprovider
 
 import (
-	"encoding/json"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"dealradar/internal/provider"
 )
 
-func request(t *testing.T, client *http.Client, method, address string) *http.Response {
+func mockResponse(t *testing.T, client *http.Client, method, address string) (int, []byte, string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, address, nil)
+	request, err := http.NewRequestWithContext(t.Context(), method, address, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := client.Do(req) //nolint:bodyclose // вызывающий тест закрывает тело ответа
+	response, err := client.Do(request) //nolint:bodyclose // Тело закрывается ниже в этой функции
 	if err != nil {
 		t.Fatal(err)
 	}
-	return response
-}
-
-func TestNewHandlerSuccess(t *testing.T) {
-	server := httptest.NewServer(NewHandler())
-	defer server.Close()
-	response := request(t, server.Client(), http.MethodGet, server.URL+"/provider-a/headphones-x")
 	defer func() {
 		if err := response.Body.Close(); err != nil {
 			t.Error(err)
 		}
 	}()
-	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "application/json" {
-		t.Fatalf("unexpected response: status=%d type=%q", response.StatusCode, response.Header.Get("Content-Type"))
-	}
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		t.Fatal(err)
-	}
-	if len(fields) != 8 {
-		t.Fatalf("unexpected fields: %v", fields)
-	}
-	var offer struct {
-		ProductID    string `json:"productId"`
-		ProviderID   string `json:"providerId"`
-		Title        string `json:"title"`
-		Price        *int64 `json:"price"`
-		Currency     string `json:"currency"`
-		Available    *bool  `json:"available"`
-		DeliveryDays *int   `json:"deliveryDays"`
-		Link         string `json:"link"`
-	}
-	if err := json.Unmarshal(body, &offer); err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"productId", "providerId", "title", "price", "currency", "available", "deliveryDays", "link"} {
-		if _, ok := fields[key]; !ok {
-			t.Errorf("missing field %q", key)
-		}
-	}
-	if offer.ProductID != "headphones-x" || offer.ProviderID != "provider-a" ||
-		offer.Title != "Wireless Headphones X" || offer.Price == nil || *offer.Price != 749000 ||
-		offer.Currency != "RUB" || offer.Available == nil || !*offer.Available ||
-		offer.DeliveryDays == nil || *offer.DeliveryDays != 2 ||
-		offer.Link != "https://provider-a.example/products/headphones-x" {
-		t.Fatalf("unexpected offer: %+v", offer)
+	return response.StatusCode, body, response.Header.Get("Content-Type")
+}
+
+func TestNewHandlerSuccess(t *testing.T) {
+	server := httptest.NewServer(NewHandler())
+	defer server.Close()
+	for _, tc := range []struct {
+		id      string
+		decode  provider.Decoder
+		wantSum int64
+	}{
+		{id: "provider-a", decode: provider.DecodeA, wantSum: 749000},
+		{id: "provider-b", decode: provider.DecodeB, wantSum: 699000},
+		{id: "provider-c", decode: provider.DecodeC, wantSum: 729000},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			status, body, contentType := mockResponse(t, server.Client(), http.MethodGet, server.URL+"/"+tc.id+"/headphones-x")
+			if status != http.StatusOK || contentType != "application/json" {
+				t.Fatalf("status=%d contentType=%q body=%q", status, contentType, body)
+			}
+			offers, err := tc.decode(body, "headphones-x", tc.id)
+			if err != nil || len(offers) != 1 || offers[0].Price.AmountMinor != tc.wantSum {
+				t.Fatalf("offers=%+v err=%v", offers, err)
+			}
+		})
 	}
 }
 
-func TestNewHandlerNotFound(t *testing.T) {
+func TestNewHandlerScenarios(t *testing.T) {
 	server := httptest.NewServer(NewHandler())
 	defer server.Close()
-	for _, path := range []string{"/provider-a/unknown", "/provider-b/headphones-x", "/provider-a/a%2Fb"} {
-		response := request(t, server.Client(), http.MethodGet, server.URL+path)
-		if response.StatusCode != http.StatusNotFound {
-			t.Errorf("%s: expected 404, got %d", path, response.StatusCode)
-		}
-		if err := response.Body.Close(); err != nil {
-			t.Fatal(err)
+	for _, providerID := range []string{"provider-a", "provider-b", "provider-c"} {
+		for _, tc := range []struct {
+			scenario string
+			status   int
+		}{
+			{scenario: "empty", status: http.StatusOK},
+			{scenario: "invalid", status: http.StatusOK},
+			{scenario: "429", status: http.StatusTooManyRequests},
+			{scenario: "500", status: http.StatusInternalServerError},
+			{scenario: "unknown", status: http.StatusBadRequest},
+		} {
+			t.Run(providerID+"/"+tc.scenario, func(t *testing.T) {
+				status, body, _ := mockResponse(t, server.Client(), http.MethodGet, server.URL+"/"+providerID+"/headphones-x?scenario="+tc.scenario)
+				if status != tc.status {
+					t.Fatalf("status=%d body=%q", status, body)
+				}
+				if tc.scenario == "invalid" && string(body) != "{" {
+					t.Fatalf("expected invalid JSON, got %q", body)
+				}
+				if tc.scenario == "empty" {
+					var decoder provider.Decoder
+					switch providerID {
+					case "provider-a":
+						decoder = provider.DecodeA
+					case "provider-b":
+						decoder = provider.DecodeB
+					case "provider-c":
+						decoder = provider.DecodeC
+					}
+					offers, err := decoder(body, "headphones-x", providerID)
+					if err != nil || len(offers) != 0 {
+						t.Fatalf("empty response: offers=%+v err=%v", offers, err)
+					}
+				}
+			})
 		}
 	}
 }
 
-func TestNewHandlerMethodNotAllowed(t *testing.T) {
+func TestNewHandlerRetry(t *testing.T) {
 	server := httptest.NewServer(NewHandler())
 	defer server.Close()
+	for _, tc := range []struct {
+		provider string
+		caseID   string
+		want     int
+	}{
+		{"provider-a", "first", http.StatusInternalServerError},
+		{"provider-a", "first", http.StatusOK},
+		{"provider-a", "first", http.StatusOK},
+		{"provider-a", "second", http.StatusInternalServerError},
+		{"provider-b", "first", http.StatusInternalServerError},
+		{"provider-b", "first", http.StatusOK},
+	} {
+		address := server.URL + "/" + tc.provider + "/headphones-x?scenario=retry&caseId=" + tc.caseID
+		status, _, _ := mockResponse(t, server.Client(), http.MethodGet, address)
+		if status != tc.want {
+			t.Fatalf("%s/%s: status=%d want=%d", tc.provider, tc.caseID, status, tc.want)
+		}
+	}
+	other := httptest.NewServer(NewHandler())
+	defer other.Close()
+	status, _, _ := mockResponse(t, other.Client(), http.MethodGet, other.URL+"/provider-a/headphones-x?scenario=retry&caseId=first")
+	if status != http.StatusInternalServerError {
+		t.Fatalf("retry state leaked between handlers: %d", status)
+	}
+	status, _, _ = mockResponse(t, server.Client(), http.MethodGet, server.URL+"/provider-a/headphones-x?scenario=retry&caseId="+strings.Repeat("x", 65))
+	if status != http.StatusBadRequest {
+		t.Fatalf("accepted long caseId: %d", status)
+	}
+}
+
+func TestNewHandlerNotFoundAndMethod(t *testing.T) {
+	server := httptest.NewServer(NewHandler())
+	defer server.Close()
+	for _, path := range []string{"/provider-a/unknown", "/provider-b/unknown", "/provider-c/unknown", "/provider-d/headphones-x", "/provider-a/a%2Fb"} {
+		status, _, _ := mockResponse(t, server.Client(), http.MethodGet, server.URL+path)
+		if status != http.StatusNotFound {
+			t.Errorf("%s: status=%d", path, status)
+		}
+	}
 	for _, method := range []string{http.MethodPost, http.MethodHead} {
-		response := request(t, server.Client(), method, server.URL+"/provider-a/headphones-x")
-		if response.StatusCode != http.StatusMethodNotAllowed {
-			t.Errorf("%s: expected 405, got %d", method, response.StatusCode)
+		status, _, _ := mockResponse(t, server.Client(), method, server.URL+"/provider-a/headphones-x")
+		if status != http.StatusMethodNotAllowed {
+			t.Errorf("%s: status=%d", method, status)
 		}
-		if err := response.Body.Close(); err != nil {
-			t.Fatal(err)
-		}
+	}
+}
+
+func TestNewHandlerSlowCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/provider-c/headphones-x?scenario=slow", nil)
+	response := httptest.NewRecorder()
+	NewHandler().ServeHTTP(response, request)
+	if response.Body.Len() != 0 {
+		t.Fatalf("canceled request received body: %q", response.Body.String())
 	}
 }
