@@ -53,29 +53,53 @@ func TestRunHelpAndInvalidArguments(t *testing.T) {
 	}
 }
 
-func TestRunRejectsConfigurationBeforeHTTP(t *testing.T) {
+func TestRunRejectsUnknownProductBeforeHTTP(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
+	path := writeConfig(t, server.URL+"/{productId}", 0, "a")
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), []string{"--config", path, "--product", "unknown"}, &stdout, &stderr)
+	if code != 2 || stdout.Len() != 0 || stderr.Len() == 0 || calls.Load() != 0 {
+		t.Fatalf("code=%d stdout=%q stderr=%q calls=%d", code, stdout.String(), stderr.String(), calls.Load())
+	}
+}
+
+func TestRunAllProviders(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		retry   int
-		adapter string
-		product string
+		name      string
+		scenarios [3]string
+		retry     int
+		wantCode  int
+		want      string
+		wantBest  string
 	}{
-		{name: "retry", retry: 1, adapter: "a", product: "headphones-x"},
-		{name: "adapter", adapter: "b", product: "headphones-x"},
-		{name: "product", adapter: "a", product: "unknown"},
+		{name: "success", want: "Статус: OK", wantBest: `Лучшее предложение: "provider-b"`},
+		{name: "partial", scenarios: [3]string{"", "500", ""}, want: "Статус: PARTIAL", wantBest: `Лучшее предложение: "provider-c"`},
+		{name: "failed", scenarios: [3]string{"500", "500", "500"}, wantCode: 1, want: "Статус: FAILED", wantBest: "Лучшее предложение: отсутствует"},
+		{name: "retry", scenarios: [3]string{"retry", "", ""}, retry: 1, want: "попыток: 2, OK", wantBest: `Лучшее предложение: "provider-b"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := writeConfig(t, server.URL+"/{productId}", tc.retry, tc.adapter)
+			server := httptest.NewServer(mockprovider.NewHandler())
+			defer server.Close()
+			path := filepath.Join(t.TempDir(), "config.json")
+			data := fmt.Sprintf(`{"timeoutMs":100,"retryCount":%d,"products":[{"id":"headphones-x","title":"Headphones","currency":"RUB"}],"providers":[{"id":"provider-a","adapter":"a","url":%q},{"id":"provider-b","adapter":"b","url":%q},{"id":"provider-c","adapter":"c","url":%q}]}`,
+				tc.retry, server.URL+"/provider-a/{productId}?scenario="+tc.scenarios[0], server.URL+"/provider-b/{productId}?scenario="+tc.scenarios[1], server.URL+"/provider-c/{productId}?scenario="+tc.scenarios[2])
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			var stdout, stderr bytes.Buffer
-			code := Run(t.Context(), []string{"--config", path, "--product", tc.product}, &stdout, &stderr)
-			if code != 2 || stdout.Len() != 0 || stderr.Len() == 0 || calls.Load() != 0 {
-				t.Fatalf("code=%d stdout=%q stderr=%q calls=%d", code, stdout.String(), stderr.String(), calls.Load())
+			code := Run(t.Context(), []string{"--config", path, "--product", "headphones-x"}, &stdout, &stderr)
+			output := stdout.String()
+			if code != tc.wantCode || stderr.Len() != 0 || !strings.Contains(output, tc.want) || !strings.Contains(output, tc.wantBest) {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, output, stderr.String())
+			}
+			first, second, third := strings.Index(output, `Провайдер: "provider-a"`), strings.Index(output, `Провайдер: "provider-b"`), strings.Index(output, `Провайдер: "provider-c"`)
+			if first < 0 || second <= first || third <= second {
+				t.Fatalf("provider order: %q", output)
 			}
 		})
 	}

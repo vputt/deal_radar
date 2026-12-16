@@ -54,6 +54,26 @@ func TestWriteTextProviderError(t *testing.T) {
 	}
 }
 
+func TestWriteTextPartial(t *testing.T) {
+	result := sampleResult()
+	result.Status = app.StatusPartial
+	result.Products[0].Status = app.StatusPartial
+	result.Products[0].Providers = append(result.Products[0].Providers, app.ProviderResult{
+		ProductID: "headphones-x", ProviderID: "provider-b", Attempts: 2,
+		Err: &app.SourceError{Category: "http_status", HTTPStatus: 500, Cause: errors.New("secret response")},
+	})
+	var output bytes.Buffer
+	if err := WriteText(&output, result); err != nil {
+		t.Fatal(err)
+	}
+	text := output.String()
+	first, second := strings.Index(text, `Провайдер: "provider-a"`), strings.Index(text, `Провайдер: "provider-b"`)
+	if !strings.Contains(text, "Статус: PARTIAL") || first < 0 || second <= first ||
+		!strings.Contains(text, "попыток: 2, ERROR") || strings.Contains(text, "secret response") {
+		t.Fatalf("unexpected partial report: %q", text)
+	}
+}
+
 type failingWriter struct{ err error }
 
 func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }

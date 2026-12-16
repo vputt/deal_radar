@@ -7,7 +7,6 @@ import (
 	"dealradar/internal/config"
 	"dealradar/internal/domain"
 	"dealradar/internal/httpclient"
-	"dealradar/internal/provider"
 	"dealradar/internal/report"
 	"errors"
 	"flag"
@@ -38,10 +37,6 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if cfg.RetryCount != 0 || len(cfg.Providers) != 1 || cfg.Providers[0].Adapter != "a" {
-		_, _ = fmt.Fprintln(stderr, "configuration requires one Provider A and retryCount 0")
-		return 2
-	}
 	product, err := cfg.Product(opts.productID)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -54,12 +49,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	source, err := provider.NewHTTPSource(cfg.Providers[0].ID, cfg.Providers[0].Endpoint, provider.DecodeA, client)
+	sources, err := buildSources(cfg.Providers, client)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	service, err := app.NewService([]app.Source{source}, time.Now)
+	service, err := app.NewService(sources, time.Now)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
