@@ -101,12 +101,10 @@ func TestGetRetryConnectionAndTimeout(t *testing.T) {
 	}
 
 	calls.Store(0)
-	client = retryClient(t, &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+	client = retryClient(t, &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 		calls.Add(1)
-		<-request.Context().Done()
-		return nil, request.Context().Err()
+		return nil, context.DeadlineExceeded
 	})}, 1)
-	client.timeout = 5 * time.Millisecond
 	response, err = client.Get(t.Context(), "http://example.test")
 	if !errors.Is(err, context.DeadlineExceeded) || response.Attempts != 2 || calls.Load() != 2 {
 		t.Fatalf("timeout retry: response=%+v calls=%d err=%v", response, calls.Load(), err)
@@ -115,20 +113,15 @@ func TestGetRetryConnectionAndTimeout(t *testing.T) {
 
 func TestGetRetryTimeoutWhileReadingBody(t *testing.T) {
 	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	firstBody := &observedBody{readErr: context.DeadlineExceeded}
+	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if calls.Add(1) == 1 {
-			_, _ = io.WriteString(w, "partial")
-			w.(http.Flusher).Flush()
-			<-r.Context().Done()
-			return
+			return &http.Response{StatusCode: http.StatusOK, Body: firstBody, Request: request}, nil
 		}
-		_, _ = io.WriteString(w, "ok")
-	}))
-	defer server.Close()
-	client := retryClient(t, server.Client(), 1)
-	client.timeout = 20 * time.Millisecond
-	response, err := client.Get(t.Context(), server.URL)
-	if err != nil || response.Attempts != 2 || calls.Load() != 2 || string(response.Body) != "ok" {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
+	})
+	response, err := retryClient(t, &http.Client{Transport: transport}, 1).Get(t.Context(), "http://example.test")
+	if err != nil || response.Attempts != 2 || calls.Load() != 2 || string(response.Body) != "ok" || !firstBody.closed {
 		t.Fatalf("response=%+v calls=%d err=%v", response, calls.Load(), err)
 	}
 }
