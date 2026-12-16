@@ -11,7 +11,7 @@ func TestSelectBest(t *testing.T) {
 		return Offer{
 			ProductID: product.ID, ProviderID: provider, Title: "Item",
 			Price: Money{AmountMinor: price, Currency: product.Currency},
-			URL: "https://example.test/item", Available: true, DeliveryDays: days,
+			URL:   "https://example.test/item", Available: true, DeliveryDays: days,
 		}
 	}
 	cheap := offer("b", 500, 3)

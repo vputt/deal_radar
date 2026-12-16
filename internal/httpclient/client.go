@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
-const maxResponseBytes = 1 << 20
-const retryDelay = 100 * time.Millisecond
+const (
+	maxResponseBytes = 1 << 20
+	retryDelay       = 100 * time.Millisecond
+)
 
 // Client выполняет HTTP-запросы с ограничением времени для каждой попытки
 type Client struct {

@@ -5,8 +5,10 @@ import (
 	"testing"
 )
 
-const validCOffer = `{"product_id":"item-1","provider_id":"provider-c","title":"Item","price_rub_minor":729000,"in_stock":true,"delivery_days":1,"deeplink":"https://example.test/offer"}`
-const validC = `{"offers":[` + validCOffer + `]}`
+const (
+	validCOffer = `{"product_id":"item-1","provider_id":"provider-c","title":"Item","price_rub_minor":729000,"in_stock":true,"delivery_days":1,"deeplink":"https://example.test/offer"}`
+	validC      = `{"offers":[` + validCOffer + `]}`
+)
 
 func TestDecodeC(t *testing.T) {
 	offers, err := DecodeC([]byte(validC), "item-1", "provider-c")

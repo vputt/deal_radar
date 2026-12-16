@@ -1,12 +1,11 @@
 package cli
 
 import (
-	"fmt"
-
 	"dealradar/internal/app"
 	"dealradar/internal/config"
 	"dealradar/internal/httpclient"
 	"dealradar/internal/provider"
+	"fmt"
 )
 
 // buildSources создает источники в порядке провайдеров из конфигурации

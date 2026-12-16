@@ -9,8 +9,10 @@ import (
 	"time"
 )
 
-const slowDelay = 2 * time.Second
-const maxRetryCases = 1024
+const (
+	slowDelay     = 2 * time.Second
+	maxRetryCases = 1024
+)
 
 type retryKey struct {
 	providerID string

@@ -2,9 +2,8 @@
 package provider
 
 import (
-	"fmt"
-
 	"dealradar/internal/domain"
+	"fmt"
 )
 
 type responseA struct {

@@ -2,13 +2,12 @@ package mockprovider
 
 import (
 	"context"
+	"dealradar/internal/provider"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"dealradar/internal/provider"
 )
 
 func mockResponse(t *testing.T, client *http.Client, method, address string) (int, []byte, string) {
@@ -22,8 +21,8 @@ func mockResponse(t *testing.T, client *http.Client, method, address string) (in
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := response.Body.Close(); err != nil {
-			t.Error(err)
+		if closeErr := response.Body.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	}()
 	body, err := io.ReadAll(response.Body)

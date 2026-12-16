@@ -9,7 +9,7 @@ func TestOfferValidate(t *testing.T) {
 	valid := Offer{
 		ProductID: "item-1", ProviderID: "provider-a", Title: "Item",
 		Price: Money{AmountMinor: 100, Currency: "RUB"},
-		URL: "https://example.test/item", Available: true, DeliveryDays: 2,
+		URL:   "https://example.test/item", Available: true, DeliveryDays: 2,
 	}
 	for _, tc := range []struct {
 		name    string

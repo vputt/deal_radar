@@ -5,8 +5,10 @@ import (
 	"testing"
 )
 
-const validBItem = `{"sku":"item-1","seller":"provider-b","name":"Item","cost":{"amount":699000,"currencyCode":"RUB"},"shipping":{"days":3},"inStock":true,"url":"https://example.test/item"}`
-const validB = `{"items":[` + validBItem + `]}`
+const (
+	validBItem = `{"sku":"item-1","seller":"provider-b","name":"Item","cost":{"amount":699000,"currencyCode":"RUB"},"shipping":{"days":3},"inStock":true,"url":"https://example.test/item"}`
+	validB     = `{"items":[` + validBItem + `]}`
+)
 
 func TestDecodeB(t *testing.T) {
 	offers, err := DecodeB([]byte(validB), "item-1", "provider-b")
@@ -21,9 +23,9 @@ func TestDecodeB(t *testing.T) {
 	}
 
 	for _, body := range []string{`{"items":[]}`, `{"items":[ ]}`} {
-		offers, err := DecodeB([]byte(body), "item-1", "provider-b")
-		if err != nil || len(offers) != 0 {
-			t.Fatalf("empty response: offers=%+v err=%v", offers, err)
+		emptyOffers, emptyErr := DecodeB([]byte(body), "item-1", "provider-b")
+		if emptyErr != nil || len(emptyOffers) != 0 {
+			t.Fatalf("empty response: offers=%+v err=%v", emptyOffers, emptyErr)
 		}
 	}
 

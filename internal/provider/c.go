@@ -1,9 +1,8 @@
 package provider
 
 import (
-	"fmt"
-
 	"dealradar/internal/domain"
+	"fmt"
 )
 
 type offerC struct {
