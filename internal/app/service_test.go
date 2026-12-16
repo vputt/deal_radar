@@ -4,6 +4,7 @@ import (
 	"context"
 	"dealradar/internal/domain"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -37,9 +38,9 @@ func sampleOffer() domain.Offer {
 	}
 }
 
-func newTestService(t *testing.T, source Source) *Service {
+func newTestService(t *testing.T, sources ...Source) *Service {
 	t.Helper()
-	service, err := NewService(source, func() time.Time {
+	service, err := NewService(sources, func() time.Time {
 		return time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
 	})
 	if err != nil {
@@ -52,8 +53,158 @@ func TestNewServiceRejectsInvalidDependencies(t *testing.T) {
 	if _, err := NewService(nil, func() time.Time { return time.Time{} }); err == nil {
 		t.Fatal("nil source accepted")
 	}
-	if _, err := NewService(&fakeSource{id: "provider-a"}, nil); err == nil {
+	if _, err := NewService([]Source{&fakeSource{id: "provider-a"}}, nil); err == nil {
 		t.Fatal("nil time function accepted")
+	}
+	if _, err := NewService([]Source{&fakeSource{id: "provider-a"}, nil}, func() time.Time { return time.Time{} }); err == nil {
+		t.Fatal("nil source in list accepted")
+	}
+}
+
+func TestServiceCheckConcurrentSourcesAndOrder(t *testing.T) {
+	started := make(chan string, 3)
+	finished := make(chan string, 3)
+	release := [3]chan struct{}{make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	sources := make([]Source, 3)
+	for index, id := range []string{"provider-a", "provider-b", "provider-c"} {
+		sources[index] = &fakeSource{id: id, fetch: func(ctx context.Context, _ domain.Product) (FetchResult, error) {
+			started <- id
+			select {
+			case <-release[index]:
+			case <-ctx.Done():
+				return FetchResult{}, ctx.Err()
+			}
+			offer := sampleOffer()
+			offer.ProviderID = id
+			offer.Price.AmountMinor += int64(index) * 100
+			finished <- id
+			return FetchResult{Offers: []domain.Offer{offer}, Attempts: 1}, nil
+		}}
+	}
+	service := newTestService(t, sources...)
+	completed := make(chan RunResult, 1)
+	go func() {
+		result, checkErr := service.Check(t.Context(), []domain.Product{sampleProduct()})
+		if checkErr != nil {
+			t.Errorf("check: %v", checkErr)
+		}
+		completed <- result
+	}()
+	for range 3 {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			for _, gate := range release {
+				close(gate)
+			}
+			t.Fatal("sources did not start concurrently")
+		}
+	}
+	for _, index := range []int{2, 1, 0} {
+		close(release[index])
+		select {
+		case id := <-finished:
+			if id != sources[index].ID() {
+				t.Fatalf("unexpected completion order: %s", id)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("source did not finish")
+		}
+	}
+	result := <-completed
+	if result.Status != StatusOK || len(result.Products) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	product := result.Products[0]
+	if len(product.Providers) != 3 || len(product.Offers) != 3 || product.BestOffer == nil || product.BestOffer.ProviderID != "provider-a" {
+		t.Fatalf("unexpected product result: %+v", product)
+	}
+	for index, id := range []string{"provider-a", "provider-b", "provider-c"} {
+		if product.Providers[index].ProviderID != id || product.Offers[index].ProviderID != id {
+			t.Fatalf("results out of order: %+v", product)
+		}
+	}
+}
+
+func TestServiceCheckPartialAndFailed(t *testing.T) {
+	failure := errors.New("provider unavailable")
+	for _, tc := range []struct {
+		name       string
+		first      FetchResult
+		firstErr   error
+		wantStatus Status
+		wantOffers int
+	}{
+		{name: "partial with empty success", wantStatus: StatusPartial},
+		{name: "partial with offer", first: FetchResult{Offers: []domain.Offer{sampleOffer()}}, wantStatus: StatusPartial, wantOffers: 1},
+		{name: "failed", firstErr: failure, wantStatus: StatusFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sources := []Source{
+				&fakeSource{id: "provider-a", fetch: func(context.Context, domain.Product) (FetchResult, error) {
+					return tc.first, tc.firstErr
+				}},
+				&fakeSource{id: "provider-b", fetch: func(context.Context, domain.Product) (FetchResult, error) {
+					return FetchResult{Offers: []domain.Offer{sampleOffer()}, Attempts: 2}, failure
+				}},
+			}
+			service := newTestService(t, sources...)
+			result, err := service.Check(t.Context(), []domain.Product{sampleProduct()})
+			if err != nil || result.Status != tc.wantStatus || result.Products[0].Status != tc.wantStatus {
+				t.Fatalf("unexpected result: %+v, %v", result, err)
+			}
+			product := result.Products[0]
+			if len(product.Offers) != tc.wantOffers || (product.BestOffer != nil) != (tc.wantOffers > 0) ||
+				product.Providers[1].Attempts != 2 || !errors.Is(product.Providers[1].Err, failure) {
+				t.Fatalf("unexpected product: %+v", product)
+			}
+		})
+	}
+}
+
+func TestServiceCheckLimitsWorkersAndWaitsForCancellation(t *testing.T) {
+	var active, peak atomic.Int32
+	started := make(chan struct{}, maxWorkers)
+	sources := make([]Source, maxWorkers+4)
+	for index := range sources {
+		sources[index] = &fakeSource{id: "provider", fetch: func(ctx context.Context, _ domain.Product) (FetchResult, error) {
+			current := active.Add(1)
+			for {
+				previous := peak.Load()
+				if current <= previous || peak.CompareAndSwap(previous, current) {
+					break
+				}
+			}
+			started <- struct{}{}
+			<-ctx.Done()
+			active.Add(-1)
+			return FetchResult{}, ctx.Err()
+		}}
+	}
+	service := newTestService(t, sources...)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() {
+		_, checkErr := service.Check(ctx, []domain.Product{sampleProduct()})
+		finished <- checkErr
+	}()
+	for range maxWorkers {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			cancel()
+			t.Fatal("workers did not start")
+		}
+	}
+	cancel()
+	select {
+	case err := <-finished:
+		if !errors.Is(err, context.Canceled) || active.Load() != 0 || peak.Load() != maxWorkers {
+			t.Fatalf("cancellation: err=%v active=%d peak=%d", err, active.Load(), peak.Load())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("service did not stop after cancellation")
 	}
 }
 
@@ -67,7 +218,7 @@ func TestServiceCheckSuccess(t *testing.T) {
 	checkedAt := time.Date(2026, 12, 13, 12, 30, 0, 0, zone)
 	nowCalls := 0
 	source := &fakeSource{id: "provider-a"}
-	service, err := NewService(source, func() time.Time {
+	service, err := NewService([]Source{source}, func() time.Time {
 		nowCalls++
 		return checkedAt
 	})
@@ -112,27 +263,6 @@ func TestServiceCheckWithoutBestOffer(t *testing.T) {
 	got := result.Products[0]
 	if got.Status != StatusOK || got.BestOffer != nil || len(got.Offers) != 0 || got.Providers[0].Err != nil {
 		t.Fatalf("unexpected product result: %+v", got)
-	}
-}
-
-func TestServiceCheckSourceError(t *testing.T) {
-	cause := errors.New("network failure")
-	sourceErr := &SourceError{Category: "connection", Cause: cause}
-	source := &fakeSource{id: "provider-a", fetch: func(context.Context, domain.Product) (FetchResult, error) {
-		return FetchResult{Offers: []domain.Offer{sampleOffer()}, Attempts: 1}, sourceErr
-	}}
-	result, err := newTestService(t, source).Check(t.Context(), []domain.Product{sampleProduct()})
-	if err != nil || result.Status != StatusFailed || len(result.Products) != 1 {
-		t.Fatalf("unexpected run result: %+v, %v", result, err)
-	}
-	got := result.Products[0]
-	if got.Status != StatusFailed || got.Offers != nil || got.BestOffer != nil || len(got.Providers) != 1 {
-		t.Fatalf("unexpected product result: %+v", got)
-	}
-	provider := got.Providers[0]
-	if provider.Attempts != 1 || provider.ProductID != "headphones-x" || provider.ProviderID != "provider-a" ||
-		!errors.Is(provider.Err, cause) {
-		t.Fatalf("unexpected provider result: %+v", provider)
 	}
 }
 

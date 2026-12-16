@@ -59,7 +59,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	service, err := app.NewService(source, time.Now)
+	service, err := app.NewService([]app.Source{source}, time.Now)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1

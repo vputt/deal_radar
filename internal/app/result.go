@@ -14,6 +14,8 @@ type Status string
 const (
 	// StatusOK означает что все провайдеры ответили корректно
 	StatusOK Status = "OK"
+	// StatusPartial означает что часть провайдеров ответила с ошибкой
+	StatusPartial Status = "PARTIAL"
 	// StatusFailed означает что ни один провайдер не ответил корректно
 	StatusFailed Status = "FAILED"
 )
