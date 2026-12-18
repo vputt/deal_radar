@@ -1,4 +1,4 @@
-// Package httpclient prepares provider URLs and performs HTTP requests.
+// Package httpclient формирует адреса провайдеров и выполняет HTTP-запросы
 package httpclient
 
 import (
@@ -10,12 +10,12 @@ import (
 
 const productMarker = "{productId}"
 
-// Endpoint stores a validated URL template with a product ID path segment.
+// Endpoint хранит проверенный шаблон URL с отдельным сегментом для ID товара
 type Endpoint struct {
 	base url.URL
 }
 
-// ParseEndpoint validates a provider URL template without making a request.
+// ParseEndpoint проверяет шаблон URL провайдера
 func ParseEndpoint(raw string) (Endpoint, error) {
 	if strings.Count(raw, productMarker) != 1 {
 		return Endpoint{}, fmt.Errorf(
@@ -34,8 +34,7 @@ func ParseEndpoint(raw string) (Endpoint, error) {
 	if u.User != nil || strings.Contains(raw, "#") {
 		return Endpoint{}, fmt.Errorf("credentials and fragments are not allowed")
 	}
-	// url.Parse can discard RawPath when the URL mixes encoded slashes and
-	// unescaped Unicode. Normalize its escapes before replacing the product ID.
+	// Сохраняем закодированные слеши, если в пути также есть символы Unicode
 	if u.RawPath != "" && u.RawPath != u.EscapedPath() {
 		rawPath := url.URL{Path: u.RawPath}
 		u.RawPath = strings.ReplaceAll(rawPath.EscapedPath(), "%25", "%")
@@ -50,7 +49,7 @@ func ParseEndpoint(raw string) (Endpoint, error) {
 	return Endpoint{base: *u}, nil
 }
 
-// URL substitutes one escaped product ID into the template.
+// URL подставляет ID товара в шаблон с учётом экранирования
 func (e Endpoint) URL(productID string) (string, error) {
 	if e.base.Host == "" {
 		return "", fmt.Errorf("uninitialized endpoint")
