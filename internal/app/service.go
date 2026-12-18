@@ -45,15 +45,41 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 	if err := ctx.Err(); err != nil {
 		return RunResult{}, err
 	}
-	if len(products) != 1 {
-		return RunResult{}, fmt.Errorf("expected one product, got %d", len(products))
+	if len(products) == 0 {
+		return RunResult{}, fmt.Errorf("products are empty")
 	}
-	product := products[0]
-	if err := product.Validate(); err != nil {
-		return RunResult{}, fmt.Errorf("invalid product: %w", err)
+	for _, product := range products {
+		if err := ctx.Err(); err != nil {
+			return RunResult{}, err
+		}
+		if err := product.Validate(); err != nil {
+			return RunResult{}, fmt.Errorf("invalid product %q: %w", product.ID, err)
+		}
 	}
 
-	generatedAt := s.now().UTC()
+	run := RunResult{GeneratedAt: s.now().UTC(), Products: make([]ProductResult, 0, len(products))}
+	for index, product := range products {
+		if err := ctx.Err(); err != nil {
+			return RunResult{}, err
+		}
+		result, err := s.checkProduct(ctx, product)
+		if err != nil {
+			return RunResult{}, err
+		}
+		run.Products = append(run.Products, result)
+		if index == 0 {
+			run.Status = result.Status
+		} else if run.Status != result.Status {
+			run.Status = StatusPartial
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return RunResult{}, err
+	}
+	return run, nil
+}
+
+func (s *Service) checkProduct(ctx context.Context, product domain.Product) (ProductResult, error) {
 	jobs := make(chan int)
 	results := make(chan sourceResult)
 	workers := min(len(s.sources), maxWorkers)
@@ -96,7 +122,7 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 		ordered[result.index] = result
 	}
 	if err := ctx.Err(); err != nil {
-		return RunResult{}, err
+		return ProductResult{}, err
 	}
 	productResult := ProductResult{Product: product, Providers: make([]ProviderResult, 0, len(s.sources))}
 	successes := 0
@@ -113,7 +139,7 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 	if successes > 0 {
 		best, err := domain.SelectBest(product, productResult.Offers)
 		if err != nil {
-			return RunResult{}, fmt.Errorf("select best offer: %w", err)
+			return ProductResult{}, fmt.Errorf("select best offer: %w", err)
 		}
 		productResult.BestOffer = best
 	}
@@ -123,5 +149,5 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 	} else if successes < len(s.sources) {
 		productResult.Status = StatusPartial
 	}
-	return RunResult{GeneratedAt: generatedAt, Products: []ProductResult{productResult}, Status: productResult.Status}, nil
+	return productResult, nil
 }

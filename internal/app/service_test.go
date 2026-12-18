@@ -167,7 +167,11 @@ func TestServiceCheckLimitsWorkersAndWaitsForCancellation(t *testing.T) {
 	started := make(chan struct{}, maxWorkers)
 	sources := make([]Source, maxWorkers+4)
 	for index := range sources {
-		sources[index] = &fakeSource{id: "provider", fetch: func(ctx context.Context, _ domain.Product) (FetchResult, error) {
+		sources[index] = &fakeSource{id: "provider", fetch: func(ctx context.Context, product domain.Product) (FetchResult, error) {
+			if product.ID == "keyboard" {
+				t.Error("second product started after cancellation")
+				return FetchResult{}, ctx.Err()
+			}
 			current := active.Add(1)
 			for {
 				previous := peak.Load()
@@ -186,7 +190,9 @@ func TestServiceCheckLimitsWorkersAndWaitsForCancellation(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, checkErr := service.Check(ctx, []domain.Product{sampleProduct()})
+		second := sampleProduct()
+		second.ID = "keyboard"
+		_, checkErr := service.Check(ctx, []domain.Product{sampleProduct(), second})
 		finished <- checkErr
 	}()
 	for range maxWorkers {
@@ -293,6 +299,26 @@ func TestServiceCheckCancellation(t *testing.T) {
 	})
 }
 
+func TestServiceCheckMultipleProducts(t *testing.T) {
+	first := sampleProduct()
+	second := first
+	second.ID = "keyboard"
+	source := &fakeSource{id: "provider-a", fetch: func(_ context.Context, product domain.Product) (FetchResult, error) {
+		if product.ID == first.ID {
+			return FetchResult{}, errors.New("unavailable")
+		}
+		return FetchResult{Attempts: 1}, nil
+	}}
+	run, err := newTestService(t, source).Check(t.Context(), []domain.Product{first, second})
+	if err != nil || run.Status != StatusPartial || len(run.Products) != 2 {
+		t.Fatalf("run=%+v err=%v", run, err)
+	}
+	if run.Products[0].Product != first || run.Products[0].Status != StatusFailed ||
+		run.Products[1].Product != second || run.Products[1].Status != StatusOK {
+		t.Fatalf("unexpected products: %+v", run.Products)
+	}
+}
+
 func TestServiceCheckInvalidInput(t *testing.T) {
 	product := sampleProduct()
 	source := &fakeSource{id: "provider-a", fetch: func(context.Context, domain.Product) (FetchResult, error) {
@@ -307,7 +333,7 @@ func TestServiceCheckInvalidInput(t *testing.T) {
 	}{
 		{name: "nil context", products: []domain.Product{product}},
 		{name: "empty", ctx: t.Context()},
-		{name: "multiple", ctx: t.Context(), products: []domain.Product{product, product}},
+		{name: "invalid last product", ctx: t.Context(), products: []domain.Product{product, {ID: "bad"}}},
 		{name: "invalid product", ctx: t.Context(), products: []domain.Product{{ID: "bad"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
