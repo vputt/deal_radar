@@ -8,8 +8,8 @@ import (
 
 // Money хранит сумму в минимальных единицах валюты.
 type Money struct {
-	AmountMinor int64  // сумма в минимальных единицах валюты
-	Currency    string // код валюты
+	AmountMinor int64  `json:"amountMinor"` // сумма в минимальных единицах валюты
+	Currency    string `json:"currency"`    // код валюты
 }
 
 // Validate проверяет сумму и валюту, не изменяя значение

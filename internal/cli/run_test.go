@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,7 +56,7 @@ func TestRunHelpAndInvalidArguments(t *testing.T) {
 	}
 }
 
-func TestRunRejectsUnknownProductBeforeHTTP(t *testing.T) {
+func TestRunRejectsInvalidOptionsBeforeHTTP(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
@@ -63,10 +64,59 @@ func TestRunRejectsUnknownProductBeforeHTTP(t *testing.T) {
 	}))
 	defer server.Close()
 	path := writeConfig(t, server.URL+"/{productId}", 0, "a")
+	for _, args := range [][]string{
+		{},
+		{"--product", "unknown"},
+		{"--all", "--product", "headphones-x"},
+		{"--all", "--product="},
+		{"--all", "--format", "xml"},
+		{"--all", "--output", path},
+		{"--all", "--output", path + ".out", "--notify-file", path + ".out"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := Run(t.Context(), append([]string{"--config", path}, args...), &stdout, &stderr)
+		if code != 2 || stdout.Len() != 0 || stderr.Len() == 0 || calls.Load() != 0 {
+			t.Fatalf("args=%v code=%d stdout=%q stderr=%q calls=%d", args, code, stdout.String(), stderr.String(), calls.Load())
+		}
+	}
+}
+
+func TestRunAllProductsToFile(t *testing.T) {
+	server := httptest.NewServer(mockprovider.NewHandler())
+	defer server.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	output := filepath.Join(dir, "report.json")
+	data := fmt.Sprintf(`{"timeoutMs":1000,"retryCount":0,"products":[
+		{"id":"unknown","title":"Missing","currency":"RUB"},
+		{"id":"headphones-x","title":"Headphones","currency":"RUB"}],
+		"providers":[{"id":"provider-a","url":%q}]}`, server.URL+"/provider-a/{productId}")
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--config", path, "--all", "--format", "json", "--output", output}
 	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), []string{"--config", path, "--product", "unknown"}, &stdout, &stderr)
-	if code != 2 || stdout.Len() != 0 || stderr.Len() == 0 || calls.Load() != 0 {
-		t.Fatalf("code=%d stdout=%q stderr=%q calls=%d", code, stdout.String(), stderr.String(), calls.Load())
+	if code := Run(t.Context(), args, &stdout, &stderr); code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	body, err := fs.ReadFile(os.DirFS(dir), "report.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Status          app.Status
+		ProductStatuses map[string]app.Status
+	}
+	if err := json.Unmarshal(body, &got); err != nil || got.Status != app.StatusPartial ||
+		got.ProductStatuses["unknown"] != app.StatusFailed || got.ProductStatuses["headphones-x"] != app.StatusOK {
+		t.Fatalf("report=%s err=%v", body, err)
+	}
+	if code := Run(t.Context(), args, &stdout, &stderr); code != 2 {
+		t.Fatalf("existing output: code=%d", code)
+	}
+	after, readErr := fs.ReadFile(os.DirFS(dir), "report.json")
+	if readErr != nil || !bytes.Equal(body, after) {
+		t.Fatalf("report changed: %v", readErr)
 	}
 }
 
@@ -194,7 +244,7 @@ func TestRunPriceDrop(t *testing.T) {
 	if code := run(); code != 0 || !strings.Contains(output.String(), "price_drop") {
 		t.Fatalf("second: %d %s %s", code, &output, &diagnostic)
 	}
-	contents, err := os.ReadFile(notifyPath)
+	contents, err := fs.ReadFile(os.DirFS(dir), "alerts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,13 +253,13 @@ func TestRunPriceDrop(t *testing.T) {
 	if !ok || json.Unmarshal([]byte(line), &alert) != nil || alert != (app.Alert{Type: "price_drop", ProductID: "headphones-x", ProviderID: "provider-a", Currency: "RUB", AmountMinor: 90}) {
 		t.Fatalf("notifications: %q", contents)
 	}
-	if err := os.WriteFile(historyPath, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(historyPath, []byte("{"), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	if code := run(); code != 1 || diagnostic.Len() == 0 {
 		t.Fatalf("broken history: %d %s", code, &diagnostic)
 	}
-	after, err := os.ReadFile(notifyPath)
+	after, err := fs.ReadFile(os.DirFS(dir), "alerts")
 	if err != nil || !bytes.Equal(contents, after) {
 		t.Fatalf("notifications after failure: %q %v", after, err)
 	}

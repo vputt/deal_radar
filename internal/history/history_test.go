@@ -6,6 +6,7 @@ import (
 	"dealradar/internal/domain"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,8 @@ import (
 )
 
 func TestHistoryRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.jsonl")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "history.jsonl")
 	ctx := t.Context()
 	p := domain.Product{ID: "item", Currency: "RUB"}
 	selected := []domain.Product{p}
@@ -22,9 +24,9 @@ func TestHistoryRoundTrip(t *testing.T) {
 		t.Fatalf("missing file: %v, %v", prices, err)
 	}
 	first := Entry{Time: time.Now(), ProductID: p.ID, Currency: p.Currency, AmountMinor: 5, ProviderID: "shop"}
-	raw, err := json.Marshal(first)
-	if err != nil {
-		t.Fatal(err)
+	raw, marshalErr := json.Marshal(first)
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
 	}
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -43,7 +45,7 @@ func TestHistoryRoundTrip(t *testing.T) {
 	if err != nil || !ok || price != 0 || len(prices) != 1 {
 		t.Fatalf("prices=%v err=%v", prices, err)
 	}
-	data, err := os.ReadFile(path)
+	data, err := fs.ReadFile(os.DirFS(dir), "history.jsonl")
 	if err != nil || !bytes.HasPrefix(data, append(raw, '\n')) || bytes.Count(data, []byte("\n")) != 4 {
 		t.Fatalf("history changed unexpectedly: %q, %v", data, err)
 	}

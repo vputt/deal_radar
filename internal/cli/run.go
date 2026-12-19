@@ -38,12 +38,15 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	product, err := cfg.Product(opts.productID)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 2
+	products := cfg.Products
+	if !opts.all {
+		product, productErr := cfg.Product(opts.productID)
+		if productErr != nil {
+			_, _ = fmt.Fprintln(stderr, productErr)
+			return 2
+		}
+		products = []domain.Product{product}
 	}
-	products := []domain.Product{product}
 	prices, err := history.Latest(ctx, opts.historyPath, products)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -78,7 +81,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if ctx.Err() != nil {
 		return 1
 	}
-	if err := report.WriteText(stdout, result); err != nil {
+	if err := writeReport(opts, stdout, result); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -86,6 +89,28 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func writeReport(opts options, stdout io.Writer, result app.RunResult) error {
+	write := report.WriteText
+	switch opts.format {
+	case "markdown":
+		write = report.WriteMarkdown
+	case "json":
+		write = report.WriteJSON
+	}
+	if opts.outputPath == "" {
+		return write(stdout, result)
+	}
+	file, err := os.OpenFile(opts.outputPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // Создаём новый файл по пути из флага
+	if err != nil {
+		return fmt.Errorf("create report: %w", err)
+	}
+	writeErr := write(file, result)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return fmt.Errorf("save report: %w", errors.Join(err, os.Remove(opts.outputPath)))
+	}
+	return nil
 }
 
 func loadConfig(path string) (cfg config.Config, err error) {
@@ -124,8 +149,10 @@ func saveObservations(ctx context.Context, opts options, result *app.RunResult, 
 			previous = &amount
 		}
 		p.Alerts = app.PriceAlerts(p.Product, best, previous)
-		entries = append(entries, history.Entry{Time: result.GeneratedAt, ProductID: p.Product.ID,
-			ProviderID: best.ProviderID, AmountMinor: best.Price.AmountMinor, Currency: best.Price.Currency})
+		entries = append(entries, history.Entry{
+			Time: result.GeneratedAt, ProductID: p.Product.ID,
+			ProviderID: best.ProviderID, AmountMinor: best.Price.AmountMinor, Currency: best.Price.Currency,
+		})
 	}
 	if err := history.Append(ctx, opts.historyPath, entries); err != nil {
 		return fmt.Errorf("save history: %w", err)

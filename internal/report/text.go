@@ -6,63 +6,98 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
 // WriteText записывает результат проверки в текстовом формате
 func WriteText(w io.Writer, result app.RunResult) error {
-	if _, err := fmt.Fprintf(w, "Проверка: %s\nСтатус: %s\n", result.GeneratedAt.Format(time.RFC3339), result.Status); err != nil {
-		return fmt.Errorf("write report header: %w", err)
+	return writeReadable(w, result, false)
+}
+
+// WriteMarkdown записывает отчёт с заголовками и списками
+func WriteMarkdown(w io.Writer, result app.RunResult) error {
+	return writeReadable(w, result, true)
+}
+
+func writeReadable(w io.Writer, result app.RunResult, markdown bool) error {
+	var writeErr error
+	line := func(prefix, format string, args ...any) {
+		if writeErr != nil {
+			return
+		}
+		text := fmt.Sprintf(format, args...)
+		if markdown {
+			text = prefix + escapeMarkdown(text)
+		}
+		_, writeErr = fmt.Fprintln(w, text)
 	}
+	line("# ", "Проверка: %s", result.GeneratedAt.UTC().Format(time.RFC3339))
+	line("- ", "Статус: %s", result.Status)
 	for _, product := range result.Products {
-		if _, err := fmt.Fprintf(w, "\nТовар: %q (%q)\nСтатус: %s\n", product.Product.Title, product.Product.ID, product.Status); err != nil {
-			return fmt.Errorf("write product: %w", err)
+		line("", "")
+		line("## ", "Товар: %q (%q)", product.Product.Title, product.Product.ID)
+		line("- ", "Статус: %s", product.Status)
+		line("- ", "Валюта: %s", product.Product.Currency)
+		if target := product.Product.TargetPriceMinor; target != nil {
+			line("- ", "Целевая цена: %d", *target)
 		}
 		for _, provider := range product.Providers {
 			status := "OK"
 			if provider.Err != nil {
 				status = "ERROR"
 			}
-			if _, err := fmt.Fprintf(w, "Провайдер: %q, попыток: %d, %s\n", provider.ProviderID, provider.Attempts, status); err != nil {
-				return fmt.Errorf("write provider: %w", err)
-			}
+			line("- ", "Провайдер: %q, попыток: %d, %s", provider.ProviderID, provider.Attempts, status)
 			if provider.Err != nil {
-				var sourceErr *app.SourceError
-				message := provider.Err.Error()
-				if errors.As(provider.Err, &sourceErr) {
-					message = sourceMessage(sourceErr.Category)
-					if sourceErr.HTTPStatus != 0 {
-						message = fmt.Sprintf("%s (HTTP %d)", message, sourceErr.HTTPStatus)
-					}
-				}
-				if _, err := fmt.Fprintf(w, "Причина: %q\n", message); err != nil {
-					return fmt.Errorf("write provider error: %w", err)
-				}
+				category, _, message := errorDetails(provider.Err)
+				line("- ", "Причина: %q (%s)", message, category)
 			}
 		}
 		for _, offer := range product.Offers {
-			if _, err := fmt.Fprintf(w, "Предложение: %q, %q, %d минимальных единиц %s, доступно: %t, доставка: %d дней, %q\n",
-				offer.ProviderID, offer.Title, offer.Price.AmountMinor, offer.Price.Currency, offer.Available, offer.DeliveryDays, offer.URL); err != nil {
-				return fmt.Errorf("write offer: %w", err)
-			}
+			line("- ", "Предложение: %q, %q, %d минимальных единиц %s, доступно: %t, доставка: %d дней, %q",
+				offer.ProviderID, offer.Title, offer.Price.AmountMinor, offer.Price.Currency, offer.Available, offer.DeliveryDays, offer.URL)
 		}
 		for _, alert := range product.Alerts {
-			if _, err := fmt.Fprintf(w, "Алерт: %s, %q, %d минимальных единиц %s\n", alert.Type, alert.ProviderID, alert.AmountMinor, alert.Currency); err != nil {
-				return fmt.Errorf("write alert: %w", err)
-			}
+			line("- ", "Алерт: %s, %q, %d минимальных единиц %s", alert.Type, alert.ProviderID, alert.AmountMinor, alert.Currency)
 		}
-		if product.BestOffer == nil {
-			if _, err := fmt.Fprintln(w, "Лучшее предложение: отсутствует"); err != nil {
-				return fmt.Errorf("write best offer: %w", err)
-			}
-			continue
-		}
-		best := product.BestOffer
-		if _, err := fmt.Fprintf(w, "Лучшее предложение: %q, %d минимальных единиц %s\n", best.ProviderID, best.Price.AmountMinor, best.Price.Currency); err != nil {
-			return fmt.Errorf("write best offer: %w", err)
+		if best := product.BestOffer; best != nil {
+			line("- ", "Лучшее предложение: %q, %d минимальных единиц %s", best.ProviderID, best.Price.AmountMinor, best.Price.Currency)
+		} else {
+			line("- ", "Лучшее предложение: отсутствует")
 		}
 	}
+	if writeErr != nil {
+		return fmt.Errorf("write report: %w", writeErr)
+	}
 	return nil
+}
+
+func escapeMarkdown(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		switch {
+		case r == '\n' || r == '\r':
+			b.WriteByte(' ')
+		case strings.ContainsRune("\\`*_{}[]<>()#+-.!|~&", r):
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func errorDetails(err error) (category string, status int, message string) {
+	var sourceErr *app.SourceError
+	if !errors.As(err, &sourceErr) || sourceErr == nil {
+		return "unknown", 0, sourceMessage("")
+	}
+	message = sourceMessage(sourceErr.Category)
+	if sourceErr.HTTPStatus != 0 {
+		message = fmt.Sprintf("%s (HTTP %d)", message, sourceErr.HTTPStatus)
+	}
+	return sourceErr.Category, sourceErr.HTTPStatus, message
 }
 
 func sourceMessage(category string) string {

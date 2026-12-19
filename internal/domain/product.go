@@ -7,10 +7,10 @@ import (
 
 // Product describes a product to check against provider offers.
 type Product struct {
-	ID               string
-	Title            string
-	Currency         string
-	TargetPriceMinor *int64 // необязательная целевая цена
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	Currency         string `json:"currency"`
+	TargetPriceMinor *int64 `json:"targetPriceMinor,omitempty"` // необязательная целевая цена
 }
 
 // Validate checks the product's required fields and optional target price.

@@ -9,7 +9,7 @@ import (
 	"os"
 )
 
-func appendNotifications(ctx context.Context, path string, products []app.ProductResult) (err error) {
+func appendNotifications(ctx context.Context, path string, products []app.ProductResult) (retErr error) {
 	if path == "" {
 		return nil
 	}
@@ -24,7 +24,7 @@ func appendNotifications(ctx context.Context, path string, products []app.Produc
 				if openErr != nil {
 					return fmt.Errorf("open notifications: %w", openErr)
 				}
-				defer func() { err = errors.Join(err, file.Close()) }()
+				defer func() { retErr = errors.Join(retErr, file.Close()) }()
 				info, statErr := file.Stat()
 				if statErr != nil {
 					return statErr

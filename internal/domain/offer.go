@@ -7,13 +7,13 @@ import (
 
 // Offer is a provider's normalized product offer.
 type Offer struct {
-	ProductID    string
-	ProviderID   string
-	Title        string
-	Price        Money
-	URL          string
-	Available    bool
-	DeliveryDays int
+	ProductID    string `json:"productId"`
+	ProviderID   string `json:"providerId"`
+	Title        string `json:"title"`
+	Price        Money  `json:"price"`
+	URL          string `json:"url"`
+	Available    bool   `json:"available"`
+	DeliveryDays int    `json:"deliveryDays"`
 }
 
 // Validate checks the offer's required fields and value ranges.

@@ -39,7 +39,7 @@ func (e Entry) validate() error {
 }
 
 // Latest возвращает последнюю записанную цену для каждой выбранной пары
-func Latest(ctx context.Context, path string, products []domain.Product) (prices map[Key]int64, err error) {
+func Latest(ctx context.Context, path string, products []domain.Product) (prices map[Key]int64, retErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func Latest(ctx context.Context, path string, products []domain.Product) (prices
 	if err != nil {
 		return nil, fmt.Errorf("open history: %w", err)
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	wanted := make(map[Key]struct{}, len(products))
 	for _, p := range products {
 		wanted[Key{p.ID, p.Currency}] = struct{}{}
@@ -76,7 +76,7 @@ func Latest(ctx context.Context, path string, products []domain.Product) (prices
 		if row.Amount == nil {
 			return nil, fmt.Errorf("history line %d: missing amountMinor", line)
 		}
-		row.Entry.AmountMinor = *row.Amount
+		row.AmountMinor = *row.Amount
 		if err := row.validate(); err != nil {
 			return nil, fmt.Errorf("history line %d: %w", line, err)
 		}
@@ -92,7 +92,7 @@ func Latest(ctx context.Context, path string, products []domain.Product) (prices
 }
 
 // Append добавляет наблюдения в конец файла
-func Append(ctx context.Context, path string, entries []Entry) (err error) {
+func Append(ctx context.Context, path string, entries []Entry) (retErr error) {
 	if len(entries) == 0 {
 		return ctx.Err()
 	}
@@ -119,7 +119,7 @@ func Append(ctx context.Context, path string, entries []Entry) (err error) {
 	if err != nil {
 		return fmt.Errorf("open history: %w", err)
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	info, err := file.Stat()
 	if err != nil {
 		return err
