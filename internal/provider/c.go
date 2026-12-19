@@ -2,6 +2,7 @@ package provider
 
 import (
 	"dealradar/internal/domain"
+	"encoding/json"
 	"fmt"
 )
 
@@ -16,40 +17,36 @@ type offerC struct {
 }
 
 type responseC struct {
-	Offers *[]offerC `json:"offers"`
+	Offers json.RawMessage `json:"offers"`
 }
 
 // DecodeC преобразует ответ Provider C в доменные предложения
 func DecodeC(body []byte, productID, providerID string) ([]domain.Offer, error) {
-	var response *responseC
+	var response responseC
 	if err := decodeJSON(body, &response); err != nil {
 		return nil, fmt.Errorf("decode Provider C response: %w", err)
 	}
-	if response == nil || response.Offers == nil {
-		return nil, fmt.Errorf("provider C response misses offers")
-	}
-
-	offers := make([]domain.Offer, 0, len(*response.Offers))
-	for i, item := range *response.Offers {
-		if item.PriceRUBMinor == nil || item.InStock == nil || item.DeliveryDays == nil {
-			return nil, fmt.Errorf("provider C offers[%d] misses price, in_stock or delivery_days", i)
-		}
-		if item.ProductID != productID || item.ProviderID != providerID {
-			return nil, fmt.Errorf("provider C offers[%d] has unexpected product_id or provider_id", i)
-		}
-		offer := domain.Offer{
-			ProductID:    item.ProductID,
-			ProviderID:   item.ProviderID,
-			Title:        item.Title,
-			Price:        domain.Money{AmountMinor: *item.PriceRUBMinor, Currency: "RUB"},
-			URL:          item.Deeplink,
-			Available:    *item.InStock,
-			DeliveryDays: *item.DeliveryDays,
-		}
-		if err := offer.Validate(); err != nil {
-			return nil, fmt.Errorf("invalid Provider C offers[%d]: %w", i, err)
-		}
-		offers = append(offers, offer)
+	offers, err := decodeOffers(response.Offers, productID, providerID, offerC.offer)
+	if err != nil {
+		return nil, fmt.Errorf("provider C offers: %w", err)
 	}
 	return offers, nil
+}
+
+func (item offerC) offer(productID, providerID string) (domain.Offer, error) {
+	if item.PriceRUBMinor == nil || item.InStock == nil || item.DeliveryDays == nil {
+		return domain.Offer{}, fmt.Errorf("misses price, in_stock or delivery_days")
+	}
+	if item.ProductID != productID || item.ProviderID != providerID {
+		return domain.Offer{}, fmt.Errorf("has unexpected product_id or provider_id")
+	}
+	return domain.Offer{
+		ProductID:    item.ProductID,
+		ProviderID:   item.ProviderID,
+		Title:        item.Title,
+		Price:        domain.Money{AmountMinor: *item.PriceRUBMinor, Currency: "RUB"},
+		URL:          item.Deeplink,
+		Available:    *item.InStock,
+		DeliveryDays: *item.DeliveryDays,
+	}, nil
 }

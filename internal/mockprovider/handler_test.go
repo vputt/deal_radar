@@ -99,6 +99,17 @@ func TestNewHandlerScenarios(t *testing.T) {
 	}
 }
 
+func TestRetryTrackerEvictsOldest(t *testing.T) {
+	first := newRetryTracker(2)
+	a, b, c := retryKey{caseID: "a"}, retryKey{caseID: "b"}, retryKey{caseID: "c"}
+	first(a)
+	first(b)
+	first(c)
+	if first(b) || !first(a) {
+		t.Fatal("expected the oldest retry case to be evicted")
+	}
+}
+
 func TestNewHandlerRetry(t *testing.T) {
 	server := httptest.NewServer(NewHandler())
 	defer server.Close()

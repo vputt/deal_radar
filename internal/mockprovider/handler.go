@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,11 +21,37 @@ type retryKey struct {
 	caseID     string
 }
 
+// newRetryTracker запоминает последние сценарии и отмечает первый запрос каждого из них
+func newRetryTracker(limit int) func(retryKey) bool {
+	var mu sync.Mutex
+	retried := make(map[retryKey]struct{})
+	var order []retryKey
+	oldest := 0
+	return func(key retryKey) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if _, seen := retried[key]; seen {
+			return false
+		}
+		// Короткие ключи не должны удерживать в памяти весь URL
+		key.productID = strings.Clone(key.productID)
+		key.caseID = strings.Clone(key.caseID)
+		if len(order) < limit {
+			order = append(order, key)
+		} else {
+			delete(retried, order[oldest])
+			order[oldest] = key
+			oldest = (oldest + 1) % limit
+		}
+		retried[key] = struct{}{}
+		return true
+	}
+}
+
 // NewHandler создаёт HTTP-обработчик локального провайдера
 func NewHandler() http.Handler {
 	a, b, c := providerAOffers(), providerBOffers(), providerCOffers()
-	var mu sync.Mutex
-	retried := make(map[retryKey]struct{})
+	firstRequest := newRetryTracker(maxRetryCases)
 	mux := http.NewServeMux()
 	for _, providerID := range []string{"provider-a", "provider-b", "provider-c"} {
 		mux.HandleFunc("GET /"+providerID+"/{productId}", func(w http.ResponseWriter, r *http.Request) {
@@ -91,19 +118,7 @@ func NewHandler() http.Handler {
 					return
 				}
 				key := retryKey{providerID: providerID, productID: productID, caseID: caseID}
-				mu.Lock()
-				_, seen := retried[key]
-				first := !seen
-				full := first && len(retried) >= maxRetryCases
-				if first && !full {
-					retried[key] = struct{}{}
-				}
-				mu.Unlock()
-				if full {
-					http.Error(w, "too many retry cases", http.StatusServiceUnavailable)
-					return
-				}
-				if first {
+				if firstRequest(key) {
 					http.Error(w, "temporary provider failure", http.StatusInternalServerError)
 					return
 				}
