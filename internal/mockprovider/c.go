@@ -25,5 +25,14 @@ func providerCOffers() map[string]responseC {
 			DeliveryDays:  1,
 			Deeplink:      "https://provider-c.example/offers/headphones-x",
 		}}},
+		"keyboard-y": {Offers: []offerC{{
+			ProductID:     "keyboard-y",
+			ProviderID:    "provider-c",
+			Title:         "Keyboard Y",
+			PriceRUBMinor: 410000,
+			InStock:       true,
+			DeliveryDays:  1,
+			Deeplink:      "https://provider-c.example/offers/keyboard-y",
+		}}},
 	}
 }

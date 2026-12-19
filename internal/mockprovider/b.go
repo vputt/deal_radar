@@ -34,5 +34,14 @@ func providerBOffers() map[string]responseB {
 			InStock:  true,
 			URL:      "https://provider-b.example/items/headphones-x",
 		}}},
+		"keyboard-y": {Items: []itemB{{
+			SKU:      "keyboard-y",
+			Seller:   "provider-b",
+			Name:     "Keyboard Y",
+			Cost:     costB{Amount: 430000, CurrencyCode: "RUB"},
+			Shipping: shipB{Days: 3},
+			InStock:  true,
+			URL:      "https://provider-b.example/items/keyboard-y",
+		}}},
 	}
 }

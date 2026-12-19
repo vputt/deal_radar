@@ -34,7 +34,7 @@ func TestBuiltCLI(t *testing.T) {
 	server := httptest.NewServer(mockprovider.NewHandler())
 	defer server.Close()
 	configPath := filepath.Join(t.TempDir(), "config.json")
-	configData := fmt.Sprintf(`{"timeoutMs":1000,"retryCount":0,"products":[{"id":"headphones-x","title":"Wireless Headphones X","currency":"RUB"}],"providers":[{"id":"provider-a","url":%q}]}`, server.URL+"/provider-a/{productId}")
+	configData := fmt.Sprintf(`{"timeoutMs":1000,"retryCount":0,"products":[{"id":"headphones-x","title":"Wireless Headphones X","currency":"RUB"},{"id":"missing","title":"Missing","currency":"RUB"}],"providers":[{"id":"provider-a","url":%q}]}`, server.URL+"/provider-a/{productId}")
 	if err := os.WriteFile(configPath, []byte(configData), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +46,8 @@ func TestBuiltCLI(t *testing.T) {
 		wantText string
 	}{
 		{name: "success", args: []string{"--config", configPath, "--product", "headphones-x"}, wantCode: 0, wantText: "749000 минимальных единиц RUB"},
+		{name: "all products", args: []string{"--config", configPath, "--all", "--format", "json"}, wantText: `"status":"PARTIAL"`},
+		{name: "provider failure", args: []string{"--config", configPath, "--product", "missing"}, wantCode: 1, wantText: "FAILED"},
 		{name: "invalid arguments", wantCode: 2, wantText: "--config"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,7 +71,7 @@ func TestBuiltCLI(t *testing.T) {
 			if !strings.Contains(output, tc.wantText) {
 				t.Fatalf("missing %q in stdout=%q stderr=%q", tc.wantText, stdout.String(), stderr.String())
 			}
-			if tc.wantCode == 0 && (stderr.Len() != 0 || !strings.Contains(stdout.String(), "Статус: OK")) {
+			if tc.wantCode == 0 && stderr.Len() != 0 {
 				t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
 			}
 		})

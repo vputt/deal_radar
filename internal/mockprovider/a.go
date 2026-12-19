@@ -23,5 +23,15 @@ func providerAOffers() map[string]responseA {
 			DeliveryDays: 2,
 			Link:         "https://provider-a.example/products/headphones-x",
 		},
+		"keyboard-y": {
+			ProductID:    "keyboard-y",
+			ProviderID:   "provider-a",
+			Title:        "Keyboard Y",
+			Price:        420000,
+			Currency:     "RUB",
+			Available:    true,
+			DeliveryDays: 2,
+			Link:         "https://provider-a.example/products/keyboard-y",
+		},
 	}
 }

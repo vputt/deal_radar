@@ -1,0 +1,170 @@
+{
+  "generatedAt": "2026-12-19T14:02:13Z",
+  "status": "OK",
+  "products": [
+    {
+      "id": "headphones-x",
+      "title": "Wireless Headphones X",
+      "currency": "RUB",
+      "targetPriceMinor": 700000
+    },
+    {
+      "id": "keyboard-y",
+      "title": "Keyboard Y",
+      "currency": "RUB",
+      "targetPriceMinor": 400000
+    }
+  ],
+  "productStatuses": {
+    "headphones-x": "OK",
+    "keyboard-y": "OK"
+  },
+  "offers": [
+    {
+      "productId": "headphones-x",
+      "providerId": "provider-a",
+      "title": "Wireless Headphones X",
+      "price": {
+        "amountMinor": 749000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-a.example/products/headphones-x",
+      "available": true,
+      "deliveryDays": 2
+    },
+    {
+      "productId": "headphones-x",
+      "providerId": "provider-b",
+      "title": "Headphones X",
+      "price": {
+        "amountMinor": 699000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-b.example/items/headphones-x",
+      "available": true,
+      "deliveryDays": 3
+    },
+    {
+      "productId": "headphones-x",
+      "providerId": "provider-c",
+      "title": "Headphones X Special",
+      "price": {
+        "amountMinor": 729000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-c.example/offers/headphones-x",
+      "available": true,
+      "deliveryDays": 1
+    },
+    {
+      "productId": "keyboard-y",
+      "providerId": "provider-a",
+      "title": "Keyboard Y",
+      "price": {
+        "amountMinor": 420000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-a.example/products/keyboard-y",
+      "available": true,
+      "deliveryDays": 2
+    },
+    {
+      "productId": "keyboard-y",
+      "providerId": "provider-b",
+      "title": "Keyboard Y",
+      "price": {
+        "amountMinor": 430000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-b.example/items/keyboard-y",
+      "available": true,
+      "deliveryDays": 3
+    },
+    {
+      "productId": "keyboard-y",
+      "providerId": "provider-c",
+      "title": "Keyboard Y",
+      "price": {
+        "amountMinor": 410000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-c.example/offers/keyboard-y",
+      "available": true,
+      "deliveryDays": 1
+    }
+  ],
+  "bestOffer": {
+    "headphones-x": {
+      "productId": "headphones-x",
+      "providerId": "provider-b",
+      "title": "Headphones X",
+      "price": {
+        "amountMinor": 699000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-b.example/items/headphones-x",
+      "available": true,
+      "deliveryDays": 3
+    },
+    "keyboard-y": {
+      "productId": "keyboard-y",
+      "providerId": "provider-c",
+      "title": "Keyboard Y",
+      "price": {
+        "amountMinor": 410000,
+        "currency": "RUB"
+      },
+      "url": "https://provider-c.example/offers/keyboard-y",
+      "available": true,
+      "deliveryDays": 1
+    }
+  },
+  "alerts": [
+    {
+      "type": "target_price_reached",
+      "productId": "headphones-x",
+      "providerId": "provider-b",
+      "amountMinor": 699000,
+      "currency": "RUB"
+    }
+  ],
+  "providerErrors": [],
+  "providerResults": [
+    {
+      "productId": "headphones-x",
+      "providerId": "provider-a",
+      "attempts": 1,
+      "status": "OK"
+    },
+    {
+      "productId": "headphones-x",
+      "providerId": "provider-b",
+      "attempts": 1,
+      "status": "OK"
+    },
+    {
+      "productId": "headphones-x",
+      "providerId": "provider-c",
+      "attempts": 1,
+      "status": "OK"
+    },
+    {
+      "productId": "keyboard-y",
+      "providerId": "provider-a",
+      "attempts": 1,
+      "status": "OK"
+    },
+    {
+      "productId": "keyboard-y",
+      "providerId": "provider-b",
+      "attempts": 1,
+      "status": "OK"
+    },
+    {
+      "productId": "keyboard-y",
+      "providerId": "provider-c",
+      "attempts": 1,
+      "status": "OK"
+    }
+  ]
+}

@@ -12,6 +12,11 @@
 /coverage.html
 /coverage.xml
 /report.xml
+/examples/history.jsonl
+/demo.jsonl
+/alerts.jsonl
+/report.json
+/report.md
 
 # IDE and OS
 .idea/
