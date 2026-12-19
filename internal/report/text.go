@@ -46,6 +46,11 @@ func WriteText(w io.Writer, result app.RunResult) error {
 				return fmt.Errorf("write offer: %w", err)
 			}
 		}
+		for _, alert := range product.Alerts {
+			if _, err := fmt.Fprintf(w, "Алерт: %s, %q, %d минимальных единиц %s\n", alert.Type, alert.ProviderID, alert.AmountMinor, alert.Currency); err != nil {
+				return fmt.Errorf("write alert: %w", err)
+			}
+		}
 		if product.BestOffer == nil {
 			if _, err := fmt.Fprintln(w, "Лучшее предложение: отсутствует"); err != nil {
 				return fmt.Errorf("write best offer: %w", err)

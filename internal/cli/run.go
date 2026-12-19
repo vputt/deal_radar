@@ -6,6 +6,7 @@ import (
 	"dealradar/internal/app"
 	"dealradar/internal/config"
 	"dealradar/internal/domain"
+	"dealradar/internal/history"
 	"dealradar/internal/httpclient"
 	"dealradar/internal/report"
 	"errors"
@@ -42,6 +43,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
+	products := []domain.Product{product}
+	prices, err := history.Latest(ctx, opts.historyPath, products)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
 	httpClient := httpclient.NewHTTPClient()
 	defer httpClient.CloseIdleConnections()
 	client, err := httpclient.New(httpClient, cfg.Timeout, cfg.RetryCount)
@@ -59,16 +66,23 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	result, err := service.Check(ctx, []domain.Product{product})
+	result, err := service.Check(ctx, products)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	saveErr := saveObservations(ctx, opts, &result, prices)
+	if saveErr != nil {
+		_, _ = fmt.Fprintln(stderr, saveErr)
+	}
+	if ctx.Err() != nil {
 		return 1
 	}
 	if err := report.WriteText(stdout, result); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if result.Status == app.StatusFailed {
+	if saveErr != nil || result.Status == app.StatusFailed {
 		return 1
 	}
 	return 0
@@ -92,4 +106,35 @@ func loadConfig(path string) (cfg config.Config, err error) {
 		return config.Config{}, fmt.Errorf("config exceeds %d bytes", maxConfigBytes)
 	}
 	return config.Decode(bytes.NewReader(data))
+}
+
+func saveObservations(ctx context.Context, opts options, result *app.RunResult, prices map[history.Key]int64) error {
+	var entries []history.Entry
+	for i := range result.Products {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		p := &result.Products[i]
+		best := p.BestOffer
+		if best == nil {
+			continue
+		}
+		var previous *int64
+		if amount, ok := prices[history.Key{ProductID: p.Product.ID, Currency: best.Price.Currency}]; ok {
+			previous = &amount
+		}
+		p.Alerts = app.PriceAlerts(p.Product, best, previous)
+		entries = append(entries, history.Entry{Time: result.GeneratedAt, ProductID: p.Product.ID,
+			ProviderID: best.ProviderID, AmountMinor: best.Price.AmountMinor, Currency: best.Price.Currency})
+	}
+	if err := history.Append(ctx, opts.historyPath, entries); err != nil {
+		return fmt.Errorf("save history: %w", err)
+	}
+	if opts.notifyPath != "" && len(entries) > 0 {
+		// После создания истории можно сравнить сами файлы
+		if err := distinctPaths(opts.historyPath, opts.notifyPath); err != nil {
+			return err
+		}
+	}
+	return appendNotifications(ctx, opts.notifyPath, result.Products)
 }

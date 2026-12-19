@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"dealradar/internal/app"
 	"dealradar/internal/mockprovider"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -163,5 +165,52 @@ func TestRunOutputErrorAndCancellation(t *testing.T) {
 	stderr.Reset()
 	if code := Run(ctx, args, &stdout, &stderr); code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "context canceled") {
 		t.Fatalf("canceled: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunPriceDrop(t *testing.T) {
+	var price atomic.Int64
+	price.Store(100)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"productId":"headphones-x","providerId":"provider-a","title":"Headphones","price":%d,"currency":"RUB","available":true,"deliveryDays":2,"link":"https://example.test/x"}`, price.Load())
+	}))
+	defer server.Close()
+	configPath := writeConfig(t, server.URL+"/{productId}", 0, "a")
+	dir := t.TempDir()
+	historyPath, notifyPath := filepath.Join(dir, "prices"), filepath.Join(dir, "alerts")
+	args := []string{"--config", configPath, "--product", "headphones-x", "--history-file", historyPath, "--notify-file", notifyPath}
+	var output, diagnostic bytes.Buffer
+	run := func() int { output.Reset(); diagnostic.Reset(); return Run(t.Context(), args, &output, &diagnostic) }
+	if code := run(); code != 0 {
+		t.Fatalf("first: %d %s", code, &diagnostic)
+	}
+	if _, err := os.Stat(notifyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected notification file: %v", err)
+	}
+	if err := os.WriteFile(notifyPath, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	price.Store(90)
+	if code := run(); code != 0 || !strings.Contains(output.String(), "price_drop") {
+		t.Fatalf("second: %d %s %s", code, &output, &diagnostic)
+	}
+	contents, err := os.ReadFile(notifyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, ok := strings.CutPrefix(string(contents), "{}\n")
+	var alert app.Alert
+	if !ok || json.Unmarshal([]byte(line), &alert) != nil || alert != (app.Alert{Type: "price_drop", ProductID: "headphones-x", ProviderID: "provider-a", Currency: "RUB", AmountMinor: 90}) {
+		t.Fatalf("notifications: %q", contents)
+	}
+	if err := os.WriteFile(historyPath, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(); code != 1 || diagnostic.Len() == 0 {
+		t.Fatalf("broken history: %d %s", code, &diagnostic)
+	}
+	after, err := os.ReadFile(notifyPath)
+	if err != nil || !bytes.Equal(contents, after) {
+		t.Fatalf("notifications after failure: %q %v", after, err)
 	}
 }

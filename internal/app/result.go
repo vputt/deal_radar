@@ -33,6 +33,7 @@ type ProductResult struct {
 	Product   domain.Product
 	Offers    []domain.Offer
 	BestOffer *domain.Offer
+	Alerts    []Alert
 	Providers []ProviderResult
 	Status    Status
 }
