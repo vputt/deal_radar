@@ -23,13 +23,14 @@ func (r runner) handler(logger *log.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /check", func(w http.ResponseWriter, req *http.Request) {
 		q, err := url.ParseQuery(req.URL.RawQuery)
-		if err != nil || len(q) != 1 || req.ContentLength != 0 ||
-			!(len(q["product"]) == 1 || len(q["all"]) == 1 && q.Get("all") == "true") {
+		one := len(q["product"]) == 1
+		all := len(q["all"]) == 1 && q.Get("all") == "true"
+		if err != nil || len(q) != 1 || req.ContentLength != 0 || (!one && !all) {
 			http.Error(w, "use ?product=ID or ?all=true without a body", http.StatusBadRequest)
 			return
 		}
 		products := r.cfg.Products
-		if q.Has("product") {
+		if one {
 			product, productErr := r.cfg.Product(q.Get("product"))
 			if productErr != nil {
 				http.Error(w, "unknown product", http.StatusBadRequest)

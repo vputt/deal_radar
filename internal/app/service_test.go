@@ -251,9 +251,10 @@ func TestServiceCheckSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := t.Context()
+	type requestKey struct{}
+	ctx := context.WithValue(t.Context(), requestKey{}, "check-success")
 	source.fetch = func(gotCtx context.Context, gotProduct domain.Product) (FetchResult, error) {
-		if gotCtx != ctx || gotProduct != product {
+		if gotCtx.Value(requestKey{}) != "check-success" || gotCtx.Err() != nil || gotProduct != product {
 			t.Errorf("unexpected fetch input: ctx=%v product=%+v", gotCtx, gotProduct)
 		}
 		return FetchResult{Offers: []domain.Offer{first, second}, Attempts: 1}, nil
