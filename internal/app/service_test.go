@@ -61,6 +61,26 @@ func TestNewServiceRejectsInvalidDependencies(t *testing.T) {
 	}
 }
 
+func TestResultBudgetCancelsActiveRequest(t *testing.T) {
+	started := make(chan struct{})
+	slow := &fakeSource{id: "slow", fetch: func(ctx context.Context, _ domain.Product) (FetchResult, error) {
+		close(started)
+		<-ctx.Done()
+		return FetchResult{}, ctx.Err()
+	}}
+	fast := &fakeSource{id: "provider-a", fetch: func(context.Context, domain.Product) (FetchResult, error) {
+		<-started
+		return FetchResult{Offers: []domain.Offer{sampleOffer()}}, nil
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	remaining := recordBytes
+	_, err := newTestService(t, slow, fast).checkProduct(ctx, sampleProduct(), &remaining)
+	if err == nil || remaining >= 0 || ctx.Err() != nil {
+		t.Fatalf("remaining=%d err=%v context=%v", remaining, err, ctx.Err())
+	}
+}
+
 func TestServiceCheckConcurrentSourcesAndOrder(t *testing.T) {
 	started := make(chan string, 3)
 	finished := make(chan string, 3)

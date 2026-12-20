@@ -7,7 +7,13 @@ import (
 	"sync"
 )
 
-const maxWorkers = 16
+const (
+	maxWorkers = 16
+	// Ограничиваем накопленные данные до формирования отчета
+	maxResultBytes = 64 << 20
+	// Оценка полей одной записи с запасом, содержимое строк считаем отдельно
+	recordBytes = 128
+)
 
 // Service собирает предложения источников и результат проверки товара
 type Service struct {
@@ -37,6 +43,18 @@ type sourceResult struct {
 	err     error
 }
 
+func (r sourceResult) estimatedBytes() int {
+	if r.err != nil {
+		return len(r.err.Error())
+	}
+	size := 0
+	for _, offer := range r.fetched.Offers {
+		size += recordBytes + len(offer.ProductID) + len(offer.ProviderID) +
+			len(offer.Title) + len(offer.URL) + len(offer.Price.Currency)
+	}
+	return size
+}
+
 // Check проверяет товары и возвращает результат запуска
 func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResult, error) {
 	if ctx == nil {
@@ -48,6 +66,11 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 	if len(products) == 0 {
 		return RunResult{}, fmt.Errorf("products are empty")
 	}
+	// В отчете будет запись для каждой пары, даже если предложений нет
+	if len(products) > maxResultBytes/recordBytes/len(s.sources) {
+		return RunResult{}, fmt.Errorf("too many product and provider pairs for the report")
+	}
+	remaining := maxResultBytes - len(products)*len(s.sources)*recordBytes
 	for _, product := range products {
 		if err := ctx.Err(); err != nil {
 			return RunResult{}, err
@@ -62,7 +85,7 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 		if err := ctx.Err(); err != nil {
 			return RunResult{}, err
 		}
-		result, err := s.checkProduct(ctx, product)
+		result, err := s.checkProduct(ctx, product, &remaining)
 		if err != nil {
 			return RunResult{}, err
 		}
@@ -79,7 +102,9 @@ func (s *Service) Check(ctx context.Context, products []domain.Product) (RunResu
 	return run, nil
 }
 
-func (s *Service) checkProduct(ctx context.Context, product domain.Product) (ProductResult, error) {
+func (s *Service) checkProduct(ctx context.Context, product domain.Product, remaining *int) (ProductResult, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	jobs := make(chan int)
 	results := make(chan sourceResult)
 	workers := min(len(s.sources), maxWorkers)
@@ -118,13 +143,30 @@ func (s *Service) checkProduct(ctx context.Context, product domain.Product) (Pro
 	}()
 
 	ordered := make([]sourceResult, len(s.sources))
+	offerCount := 0
 	for result := range results {
+		if ctx.Err() != nil {
+			continue
+		}
+		*remaining -= len(product.ID) + len(s.sources[result.index].ID()) + result.estimatedBytes()
+		if *remaining < 0 {
+			// Останавливаем запросы и дожидаемся завершения работников
+			cancel()
+			continue
+		}
+		offerCount += len(result.fetched.Offers)
 		ordered[result.index] = result
+	}
+	if *remaining < 0 {
+		return ProductResult{}, fmt.Errorf("estimated report data exceeds %d MiB", maxResultBytes>>20)
 	}
 	if err := ctx.Err(); err != nil {
 		return ProductResult{}, err
 	}
 	productResult := ProductResult{Product: product, Providers: make([]ProviderResult, 0, len(s.sources))}
+	if offerCount > 0 {
+		productResult.Offers = make([]domain.Offer, 0, offerCount)
+	}
 	successes := 0
 	for index, result := range ordered {
 		productResult.Providers = append(productResult.Providers, ProviderResult{

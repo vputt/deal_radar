@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"dealradar/internal/httpclient"
 	"errors"
 	"flag"
 	"fmt"
@@ -87,7 +88,7 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	}
 	if *webhook != "" {
 		u, err := url.Parse(*webhook)
-		if err != nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" {
+		if err != nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" || !httpclient.ValidPort(u) {
 			return options{}, fmt.Errorf("invalid HTTP webhook URL")
 		}
 		ip, parseErr := netip.ParseAddr(u.Hostname())

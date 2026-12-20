@@ -77,7 +77,7 @@ func classifyHTTPError(ctx context.Context, err error) error {
 	if errors.As(err, &statusErr) {
 		return &app.SourceError{Category: "http_status", HTTPStatus: statusErr.StatusCode, Cause: err}
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
+	if httpclient.IsTimeout(err) {
 		return &app.SourceError{Category: "timeout", Cause: err}
 	}
 	if errors.Is(err, httpclient.ErrResponseTooLarge) {

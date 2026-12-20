@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -128,7 +129,7 @@ func TestGetRetryConnectionAndTimeout(t *testing.T) {
 
 func TestGetRetryTimeoutWhileReadingBody(t *testing.T) {
 	var calls atomic.Int32
-	firstBody := &observedBody{readErr: context.DeadlineExceeded}
+	firstBody := &observedBody{readErr: os.ErrDeadlineExceeded}
 	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if calls.Add(1) == 1 {
 			return &http.Response{StatusCode: http.StatusOK, Body: firstBody, Request: request}, nil

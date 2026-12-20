@@ -73,6 +73,7 @@ func TestRunRejectsInvalidOptionsBeforeHTTP(t *testing.T) {
 		{"--all", "--period", "-1h"},
 		{"--all", "--min-interval", "-1s"},
 		{"--all", "--webhook-url", "http://example.org/hook"},
+		{"--all", "--webhook-url", "http://127.0.0.1:65536/hook"},
 		{"--all", "--output", path},
 		{"--all", "--output", path + ".out", "--notify-file", path + ".out"},
 	} {

@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"golang.org/x/net/netutil"
 )
 
 const shutdownTimeout = 5 * time.Second
@@ -21,11 +23,14 @@ func runWithShutdownTimeout(ctx context.Context, listener net.Listener, handler 
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       15 * time.Second,
 	}
 
 	serveErr := make(chan error, 1)
 	go func() {
-		serveErr <- server.Serve(listener)
+		serveErr <- server.Serve(netutil.LimitListener(listener, 32))
 	}()
 
 	select {

@@ -39,11 +39,16 @@ type jsonReport struct {
 
 // WriteJSON записывает результаты всех выбранных товаров в один документ
 func WriteJSON(w io.Writer, result app.RunResult) error {
+	var offers, providers int
+	for _, p := range result.Products {
+		offers += len(p.Offers)
+		providers += len(p.Providers)
+	}
 	out := jsonReport{
 		GeneratedAt: result.GeneratedAt.UTC().Format(time.RFC3339), Status: result.Status,
 		Products: make([]domain.Product, 0, len(result.Products)), ProductStatuses: make(map[string]app.Status, len(result.Products)),
-		BestOffer: make(map[string]*domain.Offer, len(result.Products)), Offers: []domain.Offer{}, Alerts: []app.Alert{},
-		ProviderResults: []providerRow{}, ProviderErrors: []providerError{},
+		BestOffer: make(map[string]*domain.Offer, len(result.Products)), Offers: make([]domain.Offer, 0, offers), Alerts: []app.Alert{},
+		ProviderResults: make([]providerRow, 0, providers), ProviderErrors: []providerError{},
 	}
 	for _, p := range result.Products {
 		id := p.Product.ID

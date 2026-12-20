@@ -9,6 +9,7 @@ import (
 func TestParseEndpoint(t *testing.T) {
 	valid := []string{
 		"http://localhost:8000/a/{productId}",
+		"http://[::1]:65535/a/{productId}",
 		"https://example.com/a/{productId}?scenario=ok",
 	}
 
@@ -22,6 +23,9 @@ func TestParseEndpoint(t *testing.T) {
 		"",
 		"ftp://example.com/{productId}",
 		"https://:8000/{productId}",
+		"http://localhost:65536/{productId}",
+		"http://localhost:0/{productId}",
+		"http://localhost:/{productId}",
 		"https://example.com/a",
 		"https://example.com/{productId}/{productId}",
 		"https://example.com/item-{productId}",

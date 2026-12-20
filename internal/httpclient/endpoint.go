@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +14,15 @@ const productMarker = "{productId}"
 // Endpoint хранит проверенный шаблон URL с отдельным сегментом для ID товара
 type Endpoint struct {
 	base url.URL
+}
+
+// ValidPort проверяет порт назначения, если он указан явно
+func ValidPort(u *url.URL) bool {
+	if u.Port() == "" {
+		return !strings.HasSuffix(u.Host, ":")
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	return err == nil && port > 0
 }
 
 // ParseEndpoint проверяет шаблон URL провайдера
@@ -30,6 +40,9 @@ func ParseEndpoint(raw string) (Endpoint, error) {
 	}
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return Endpoint{}, fmt.Errorf("provider URL must use HTTP or HTTPS and have a host")
+	}
+	if !ValidPort(u) {
+		return Endpoint{}, fmt.Errorf("provider port must be between 1 and 65535")
 	}
 	if u.User != nil || strings.Contains(raw, "#") {
 		return Endpoint{}, fmt.Errorf("credentials and fragments are not allowed")
