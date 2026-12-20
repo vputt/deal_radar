@@ -129,7 +129,7 @@ func (s *Service) checkProduct(ctx context.Context, product domain.Product) (Pro
 	for index, result := range ordered {
 		productResult.Providers = append(productResult.Providers, ProviderResult{
 			ProductID: product.ID, ProviderID: s.sources[index].ID(),
-			Attempts: result.fetched.Attempts, Err: result.err,
+			Attempts: result.fetched.Attempts, CachedAt: result.fetched.CachedAt, Err: result.err,
 		})
 		if result.err == nil {
 			successes++

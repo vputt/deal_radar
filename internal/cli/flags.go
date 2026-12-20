@@ -6,8 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 type options struct {
@@ -18,14 +21,24 @@ type options struct {
 	productID   string
 	historyPath string
 	notifyPath  string
+	webhook     string
+	period      time.Duration
+	interval    time.Duration
+	listen      string
+	cacheTTL    time.Duration
 }
 
 func parseFlags(args []string, output io.Writer) (options, error) {
 	flags := flag.NewFlagSet("deal-radar", flag.ContinueOnError)
 	flags.SetOutput(output)
 	all := flags.Bool("all", false, "check all configured products")
+	listen := flags.String("listen", "", "serve POST /check on a loopback IP:port")
+	cacheTTL := flags.Duration("cache-ttl", 0, "cache successful provider responses in server mode")
 	outputPath := flags.String("output", "", "write report to a new file")
-	format := flags.String("format", "text", "report format: text, markdown or json")
+	format := flags.String("format", "text", "report format: text, markdown, html or json")
+	period := flags.Duration("period", 0, "price trend window, e.g. 168h")
+	interval := flags.Duration("min-interval", 0, "minimum time between requests to one provider")
+	webhook := flags.String("webhook-url", "", "send alerts to a local HTTP endpoint")
 	configPath := flags.String("config", "", "path to JSON configuration")
 	productID := flags.String("product", "", "product ID to check")
 	historyPath := flags.String("history-file", "", "path to price history")
@@ -40,7 +53,11 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 		return options{}, fmt.Errorf("--config is required")
 	}
 	var emptyFlag string
+	formatSet := false
 	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "format" {
+			formatSet = true
+		}
 		if f.Value.String() == "" {
 			emptyFlag = f.Name
 		}
@@ -48,13 +65,37 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	if emptyFlag != "" {
 		return options{}, fmt.Errorf("--%s cannot be empty", emptyFlag)
 	}
-	if *all == (*productID != "") {
+	if *listen != "" {
+		addr, err := netip.ParseAddrPort(*listen)
+		if err != nil || !addr.Addr().IsLoopback() {
+			return options{}, fmt.Errorf("--listen requires a loopback IP:port")
+		}
+		if *all || *productID != "" || *outputPath != "" || (formatSet && *format != "json") {
+			return options{}, fmt.Errorf("server mode selects products per request and returns JSON")
+		}
+	} else if *all == (*productID != "") {
 		return options{}, fmt.Errorf("specify exactly one of --product or --all")
+	}
+	if *cacheTTL < 0 || (*cacheTTL > 0 && *listen == "") {
+		return options{}, fmt.Errorf("--cache-ttl requires --listen and a non-negative duration")
 	}
 	if *historyPath == "" {
 		*historyPath = filepath.Join(filepath.Dir(*configPath), "history.jsonl")
 	}
-	if *format != "text" && *format != "markdown" && *format != "json" {
+	if *period < 0 || *interval < 0 {
+		return options{}, fmt.Errorf("period and min-interval must be non-negative")
+	}
+	if *webhook != "" {
+		u, err := url.Parse(*webhook)
+		if err != nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" {
+			return options{}, fmt.Errorf("invalid HTTP webhook URL")
+		}
+		ip, parseErr := netip.ParseAddr(u.Hostname())
+		if parseErr != nil || !ip.IsLoopback() {
+			return options{}, fmt.Errorf("webhook requires a loopback IP")
+		}
+	}
+	if *format != "text" && *format != "markdown" && *format != "json" && *format != "html" {
 		return options{}, fmt.Errorf("unknown report format %q", *format)
 	}
 	if err := distinctPaths(*configPath, *historyPath, *notifyPath, *outputPath); err != nil {
@@ -74,6 +115,8 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	return options{
 		format: *format, configPath: *configPath, productID: *productID, all: *all,
 		historyPath: *historyPath, notifyPath: *notifyPath, outputPath: *outputPath,
+		webhook: *webhook, period: *period, interval: *interval,
+		listen: *listen, cacheTTL: *cacheTTL,
 	}, nil
 }
 

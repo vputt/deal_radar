@@ -38,8 +38,8 @@ func (e Entry) validate() error {
 	return (domain.Money{AmountMinor: e.AmountMinor, Currency: e.Currency}).Validate()
 }
 
-// Latest возвращает последнюю записанную цену для каждой выбранной пары
-func Latest(ctx context.Context, path string, products []domain.Product) (prices map[Key]int64, retErr error) {
+// Latest возвращает последние цены и передаёт выбранные записи для расчёта динамики
+func Latest(ctx context.Context, path string, products []domain.Product, observe func(Entry)) (prices map[Key]int64, retErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -83,6 +83,9 @@ func Latest(ctx context.Context, path string, products []domain.Product) (prices
 		key := Key{row.ProductID, row.Currency}
 		if _, ok := wanted[key]; ok {
 			prices[key] = *row.Amount
+			if observe != nil {
+				observe(row.Entry)
+			}
 		}
 	}
 	if err := scanner.Err(); err != nil {

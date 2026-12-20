@@ -10,6 +10,18 @@ import (
 	"testing"
 )
 
+func TestHTMLEscapesProviderData(t *testing.T) {
+	r := sampleResult()
+	r.Products[0].Offers[0].Title = "<script>alert(1)</script>"
+	var out bytes.Buffer
+	if err := WriteHTML(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "&lt;script&gt;") || strings.Contains(out.String(), "<script>") {
+		t.Fatal("unescaped offer title")
+	}
+}
+
 func TestJSONMultipleProducts(t *testing.T) {
 	r := sampleResult()
 	r.Status = app.StatusPartial

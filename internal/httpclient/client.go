@@ -21,6 +21,7 @@ type Client struct {
 	timeout    time.Duration
 	retryCount int
 	wait       func(context.Context, time.Duration) error
+	limit      func(context.Context) error
 }
 
 // Response содержит тело ответа и число выполненных запросов
@@ -54,12 +55,41 @@ func NewHTTPClient() *http.Client {
 	}
 }
 
+// WithInterval задаёт отдельный лимит провайдера с общим HTTP-транспортом
+func (c Client) WithInterval(interval time.Duration) *Client {
+	if interval > 0 {
+		next := make(chan time.Time, 1)
+		next <- time.Time{}
+		c.limit = func(ctx context.Context) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case start := <-next:
+				if delay := time.Until(start); delay > 0 {
+					if err := waitRetry(ctx, delay); err != nil {
+						next <- start
+						return err
+					}
+				}
+				next <- time.Now().Add(interval)
+				return nil
+			}
+		}
+	}
+	return &c
+}
+
 // Get выполняет GET-запрос с повторами временных ошибок
 func (c *Client) Get(ctx context.Context, address string) (Response, error) {
 	var attempts int
 	for {
 		if err := ctx.Err(); err != nil {
 			return Response{Attempts: attempts}, err
+		}
+		if c.limit != nil {
+			if err := c.limit(ctx); err != nil {
+				return Response{Attempts: attempts}, err
+			}
 		}
 		result, err := c.getOnce(ctx, address)
 		attempts += result.Attempts

@@ -70,6 +70,9 @@ func TestRunRejectsInvalidOptionsBeforeHTTP(t *testing.T) {
 		{"--all", "--product", "headphones-x"},
 		{"--all", "--product="},
 		{"--all", "--format", "xml"},
+		{"--all", "--period", "-1h"},
+		{"--all", "--min-interval", "-1s"},
+		{"--all", "--webhook-url", "http://example.org/hook"},
 		{"--all", "--output", path},
 		{"--all", "--output", path + ".out", "--notify-file", path + ".out"},
 	} {
@@ -219,6 +222,16 @@ func TestRunOutputErrorAndCancellation(t *testing.T) {
 }
 
 func TestRunPriceDrop(t *testing.T) {
+	var posts atomic.Int32
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		posts.Add(1)
+		var alerts []app.Alert
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&alerts) != nil || len(alerts) != 1 || alerts[0].Type != "price_drop" {
+			t.Errorf("unexpected webhook: %s %+v", r.Method, alerts)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer hook.Close()
 	var price atomic.Int64
 	price.Store(100)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -229,6 +242,7 @@ func TestRunPriceDrop(t *testing.T) {
 	dir := t.TempDir()
 	historyPath, notifyPath := filepath.Join(dir, "prices"), filepath.Join(dir, "alerts")
 	args := []string{"--config", configPath, "--product", "headphones-x", "--history-file", historyPath, "--notify-file", notifyPath}
+	args = append(args, "--period", "24h", "--format", "json", "--webhook-url", hook.URL)
 	var output, diagnostic bytes.Buffer
 	run := func() int { output.Reset(); diagnostic.Reset(); return Run(t.Context(), args, &output, &diagnostic) }
 	if code := run(); code != 0 {
@@ -243,6 +257,9 @@ func TestRunPriceDrop(t *testing.T) {
 	price.Store(90)
 	if code := run(); code != 0 || !strings.Contains(output.String(), "price_drop") {
 		t.Fatalf("second: %d %s %s", code, &output, &diagnostic)
+	}
+	if posts.Load() != 1 || !strings.Contains(output.String(), `"changeMinor":-10`) {
+		t.Fatalf("posts=%d report=%s", posts.Load(), &output)
 	}
 	contents, err := fs.ReadFile(os.DirFS(dir), "alerts")
 	if err != nil {

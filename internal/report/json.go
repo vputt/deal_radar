@@ -10,10 +10,11 @@ import (
 )
 
 type providerRow struct {
-	ProductID  string `json:"productId"`
-	ProviderID string `json:"providerId"`
-	Attempts   int    `json:"attempts"`
-	Status     string `json:"status"`
+	ProductID  string     `json:"productId"`
+	ProviderID string     `json:"providerId"`
+	Attempts   int        `json:"attempts"`
+	CachedAt   *time.Time `json:"cachedAt,omitempty"`
+	Status     string     `json:"status"`
 }
 
 type providerError struct {
@@ -24,15 +25,16 @@ type providerError struct {
 }
 
 type jsonReport struct {
-	GeneratedAt     string                   `json:"generatedAt"`
-	Status          app.Status               `json:"status"`
-	Products        []domain.Product         `json:"products"`
-	ProductStatuses map[string]app.Status    `json:"productStatuses"`
-	Offers          []domain.Offer           `json:"offers"`
-	BestOffer       map[string]*domain.Offer `json:"bestOffer"`
-	Alerts          []app.Alert              `json:"alerts"`
-	ProviderErrors  []providerError          `json:"providerErrors"`
-	ProviderResults []providerRow            `json:"providerResults"`
+	GeneratedAt     string                     `json:"generatedAt"`
+	Status          app.Status                 `json:"status"`
+	Products        []domain.Product           `json:"products"`
+	ProductStatuses map[string]app.Status      `json:"productStatuses"`
+	Offers          []domain.Offer             `json:"offers"`
+	BestOffer       map[string]*domain.Offer   `json:"bestOffer"`
+	Alerts          []app.Alert                `json:"alerts"`
+	Trends          map[string]*app.PriceTrend `json:"trends,omitempty"`
+	ProviderErrors  []providerError            `json:"providerErrors"`
+	ProviderResults []providerRow              `json:"providerResults"`
 }
 
 // WriteJSON записывает результаты всех выбранных товаров в один документ
@@ -48,10 +50,16 @@ func WriteJSON(w io.Writer, result app.RunResult) error {
 		out.Products = append(out.Products, p.Product)
 		out.ProductStatuses[id] = p.Status
 		out.BestOffer[id] = p.BestOffer
+		if p.Trend != nil {
+			if out.Trends == nil {
+				out.Trends = make(map[string]*app.PriceTrend)
+			}
+			out.Trends[id] = p.Trend
+		}
 		out.Offers = append(out.Offers, p.Offers...)
 		out.Alerts = append(out.Alerts, p.Alerts...)
 		for _, pr := range p.Providers {
-			row := providerRow{ProductID: id, ProviderID: pr.ProviderID, Attempts: pr.Attempts, Status: "OK"}
+			row := providerRow{ProductID: id, ProviderID: pr.ProviderID, Attempts: pr.Attempts, CachedAt: pr.CachedAt, Status: "OK"}
 			if pr.Err != nil {
 				row.Status = "ERROR"
 				category, status, message := errorDetails(pr.Err)

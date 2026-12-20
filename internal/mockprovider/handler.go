@@ -3,6 +3,7 @@ package mockprovider
 
 import (
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -53,6 +54,15 @@ func NewHandler() http.Handler {
 	a, b, c := providerAOffers(), providerBOffers(), providerCOffers()
 	firstRequest := newRetryTracker(maxRetryCases)
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /webhook", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil || !json.Valid(body) {
+			http.Error(w, "invalid webhook payload", http.StatusBadRequest)
+			return
+		}
+		log.Printf("webhook: %s", body)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	for _, providerID := range []string{"provider-a", "provider-b", "provider-c"} {
 		mux.HandleFunc("GET /"+providerID+"/{productId}", func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet {

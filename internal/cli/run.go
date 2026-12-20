@@ -8,11 +8,13 @@ import (
 	"dealradar/internal/domain"
 	"dealradar/internal/history"
 	"dealradar/internal/httpclient"
+	"dealradar/internal/provider"
 	"dealradar/internal/report"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"time"
 )
@@ -38,6 +40,26 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
+	httpClient := httpclient.NewHTTPClient()
+	defer httpClient.CloseIdleConnections()
+	client, err := httpclient.New(httpClient, cfg.Timeout, cfg.RetryCount)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	sources, err := buildSources(cfg.Providers, client, opts.interval)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	r := runner{opts: opts, cfg: cfg, client: httpClient, sources: provider.WithCache(sources, opts.cacheTTL)}
+	if opts.listen != "" {
+		if serveErr := r.serve(ctx, stderr); serveErr != nil {
+			_, _ = fmt.Fprintln(stderr, serveErr)
+			return 1
+		}
+		return 0
+	}
 	products := cfg.Products
 	if !opts.all {
 		product, productErr := cfg.Product(opts.productID)
@@ -47,38 +69,11 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		products = []domain.Product{product}
 	}
-	prices, err := history.Latest(ctx, opts.historyPath, products)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
-	}
-	httpClient := httpclient.NewHTTPClient()
-	defer httpClient.CloseIdleConnections()
-	client, err := httpclient.New(httpClient, cfg.Timeout, cfg.RetryCount)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
-	}
-	sources, err := buildSources(cfg.Providers, client)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
-	}
-	service, err := app.NewService(sources, time.Now)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
-	}
-	result, err := service.Check(ctx, products)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
-	}
-	saveErr := saveObservations(ctx, opts, &result, prices)
+	result, saveErr := r.check(ctx, products)
 	if saveErr != nil {
 		_, _ = fmt.Fprintln(stderr, saveErr)
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || len(result.Products) == 0 {
 		return 1
 	}
 	if err := writeReport(opts, stdout, result); err != nil {
@@ -91,6 +86,55 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+type runner struct {
+	opts    options
+	cfg     config.Config
+	client  *http.Client
+	sources []app.Source
+}
+
+func (r runner) check(ctx context.Context, products []domain.Product) (app.RunResult, error) {
+	now := time.Now().UTC()
+	var trends map[string]*app.PriceTrend
+	var observe func(history.Entry)
+	if r.opts.period > 0 {
+		trends = make(map[string]*app.PriceTrend, len(products))
+		for _, p := range products {
+			trends[p.ID] = &app.PriceTrend{From: now.Add(-r.opts.period)}
+		}
+		observe = func(e history.Entry) {
+			if !e.Time.After(now) {
+				trends[e.ProductID].Add(e.Time, e.AmountMinor)
+			}
+		}
+	}
+	prices, err := history.Latest(ctx, r.opts.historyPath, products, observe)
+	if err != nil {
+		return app.RunResult{}, err
+	}
+	service, err := app.NewService(r.sources, func() time.Time { return now })
+	if err != nil {
+		return app.RunResult{}, err
+	}
+	result, err := service.Check(ctx, products)
+	if err != nil {
+		return app.RunResult{}, err
+	}
+	for i := range result.Products {
+		p := &result.Products[i]
+		p.Trend = trends[p.Product.ID]
+		if p.Trend != nil && p.BestOffer != nil {
+			p.Trend.Add(now, p.BestOffer.Price.AmountMinor)
+		}
+	}
+	saveErr := saveObservations(ctx, r.opts, &result, prices)
+	if saveErr == nil {
+		saveErr = errors.Join(appendNotifications(ctx, r.opts.notifyPath, result.Products),
+			sendWebhook(ctx, r.client, r.opts.webhook, r.cfg.Timeout, result.Products))
+	}
+	return result, saveErr
+}
+
 func writeReport(opts options, stdout io.Writer, result app.RunResult) error {
 	write := report.WriteText
 	switch opts.format {
@@ -98,6 +142,8 @@ func writeReport(opts options, stdout io.Writer, result app.RunResult) error {
 		write = report.WriteMarkdown
 	case "json":
 		write = report.WriteJSON
+	case "html":
+		write = report.WriteHTML
 	}
 	if opts.outputPath == "" {
 		return write(stdout, result)
@@ -163,5 +209,5 @@ func saveObservations(ctx context.Context, opts options, result *app.RunResult, 
 			return err
 		}
 	}
-	return appendNotifications(ctx, opts.notifyPath, result.Products)
+	return nil
 }

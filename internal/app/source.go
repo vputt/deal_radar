@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"dealradar/internal/domain"
+	"time"
 )
 
 // Source получает предложения одного провайдера
@@ -17,4 +18,5 @@ type Source interface {
 type FetchResult struct {
 	Offers   []domain.Offer
 	Attempts int
+	CachedAt *time.Time
 }

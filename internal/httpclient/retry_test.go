@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -22,6 +23,20 @@ func retryClient(t *testing.T, client *http.Client, retries int) *Client {
 	}
 	result.wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	return result
+}
+
+func TestIntervalIncludesRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return nil, context.DeadlineExceeded
+		})
+		client := retryClient(t, &http.Client{Transport: transport}, 1).WithInterval(time.Second)
+		start := time.Now()
+		result, err := client.Get(t.Context(), "http://example.test")
+		if err == nil || result.Attempts != 2 || time.Since(start) != time.Second {
+			t.Fatalf("attempts=%d elapsed=%v err=%v", result.Attempts, time.Since(start), err)
+		}
+	})
 }
 
 func TestGetRetryStatuses(t *testing.T) {

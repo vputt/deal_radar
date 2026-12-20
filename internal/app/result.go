@@ -25,6 +25,7 @@ type ProviderResult struct {
 	ProductID  string
 	ProviderID string
 	Attempts   int
+	CachedAt   *time.Time
 	Err        error
 }
 
@@ -34,6 +35,7 @@ type ProductResult struct {
 	Offers    []domain.Offer
 	BestOffer *domain.Offer
 	Alerts    []Alert
+	Trend     *PriceTrend
 	Providers []ProviderResult
 	Status    Status
 }

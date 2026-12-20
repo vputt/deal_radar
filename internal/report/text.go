@@ -39,6 +39,9 @@ func writeReadable(w io.Writer, result app.RunResult, markdown bool) error {
 		line("## ", "Товар: %q (%q)", product.Product.Title, product.Product.ID)
 		line("- ", "Статус: %s", product.Status)
 		line("- ", "Валюта: %s", product.Product.Currency)
+		if product.Trend != nil {
+			line("- ", "Динамика: %s", trendText(product.Trend))
+		}
 		if target := product.Product.TargetPriceMinor; target != nil {
 			line("- ", "Целевая цена: %d", *target)
 		}
@@ -70,6 +73,14 @@ func writeReadable(w io.Writer, result app.RunResult, markdown bool) error {
 		return fmt.Errorf("write report: %w", writeErr)
 	}
 	return nil
+}
+
+func trendText(t *app.PriceTrend) string {
+	if t.Count == 0 {
+		return "нет данных за период"
+	}
+	return fmt.Sprintf("с %s, %d → %d (%+d), минимум %d, максимум %d, наблюдений %d",
+		t.From.Format(time.RFC3339), t.First, t.Last, t.Change, t.Min, t.Max, t.Count)
 }
 
 func escapeMarkdown(text string) string {

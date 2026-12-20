@@ -20,7 +20,7 @@ func TestHistoryRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	p := domain.Product{ID: "item", Currency: "RUB"}
 	selected := []domain.Product{p}
-	if prices, err := Latest(ctx, path, selected); err != nil || len(prices) != 0 {
+	if prices, err := Latest(ctx, path, selected, nil); err != nil || len(prices) != 0 {
 		t.Fatalf("missing file: %v, %v", prices, err)
 	}
 	first := Entry{Time: time.Now(), ProductID: p.ID, Currency: p.Currency, AmountMinor: 5, ProviderID: "shop"}
@@ -40,7 +40,7 @@ func TestHistoryRoundTrip(t *testing.T) {
 	if err := Append(ctx, path, []Entry{last, otherCurrency, otherProduct}); err != nil {
 		t.Fatal(err)
 	}
-	prices, err := Latest(ctx, path, selected)
+	prices, err := Latest(ctx, path, selected, nil)
 	price, ok := prices[Key{p.ID, p.Currency}]
 	if err != nil || !ok || price != 0 || len(prices) != 1 {
 		t.Fatalf("prices=%v err=%v", prices, err)
@@ -60,7 +60,7 @@ func TestLatestRejectsInvalidLine(t *testing.T) {
 		if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Latest(t.Context(), path, nil); err == nil || !strings.Contains(err.Error(), "line 1") {
+		if _, err := Latest(t.Context(), path, nil, nil); err == nil || !strings.Contains(err.Error(), "line 1") {
 			t.Fatalf("expected error at line 1, got %v", err)
 		}
 	}
@@ -77,7 +77,7 @@ func TestHistoryLineLimit(t *testing.T) {
 	if err := Append(t.Context(), path, []Entry{entry}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Latest(t.Context(), path, nil); err != nil {
+	if _, err := Latest(t.Context(), path, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	entry.ProviderID += "x"
