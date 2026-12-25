@@ -23,6 +23,11 @@ type responseB struct {
 	Items []itemB `json:"items"`
 }
 
+type responseD struct {
+	Items   []itemB `json:"items"`
+	HasMore bool    `json:"hasMore"`
+}
+
 func providerBOffers() map[string]responseB {
 	return map[string]responseB{
 		"headphones-x": {Items: []itemB{{

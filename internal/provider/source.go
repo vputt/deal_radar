@@ -74,6 +74,9 @@ func classifyHTTPError(ctx context.Context, err error) error {
 		return &app.SourceError{Category: "canceled", Cause: errors.Join(ctxErr, err)}
 	}
 	var statusErr *httpclient.StatusError
+	if errors.Is(err, httpclient.ErrCircuitOpen) {
+		return &app.SourceError{Category: "circuit_open", Cause: err}
+	}
 	if errors.As(err, &statusErr) {
 		return &app.SourceError{Category: "http_status", HTTPStatus: statusErr.StatusCode, Cause: err}
 	}

@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestMonitorAlerts(t *testing.T) {
+	target := int64(100)
+	product := domain.Product{TargetPriceMinor: &target}
+	for _, tc := range []struct {
+		before, now int64
+		want        string
+	}{
+		{100, 100, ""},
+		{99, 98, ""},
+		{101, 100, "target_price_reached"},
+		{99, 89, "price_drop"},
+	} {
+		alerts := MonitorAlerts(product, &domain.Offer{Price: domain.Money{AmountMinor: tc.now}}, &tc.before, 10)
+		if tc.want == "" && len(alerts) != 0 || tc.want != "" && (len(alerts) != 1 || alerts[0].Type != tc.want) {
+			t.Errorf("%d -> %d: %v", tc.before, tc.now, alerts)
+		}
+	}
+}
+
 func TestPriceAlerts(t *testing.T) {
 	zero, one := int64(0), int64(1)
 	best := &domain.Offer{ProviderID: "shop", Price: domain.Money{Currency: "RUB"}}

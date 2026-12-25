@@ -15,18 +15,22 @@ import (
 )
 
 type options struct {
-	all         bool
-	outputPath  string
-	format      string
-	configPath  string
-	productID   string
-	historyPath string
-	notifyPath  string
-	webhook     string
-	period      time.Duration
-	interval    time.Duration
-	listen      string
-	cacheTTL    time.Duration
+	all           bool
+	outputPath    string
+	format        string
+	configPath    string
+	productID     string
+	historyPath   string
+	notifyPath    string
+	webhook       string
+	period        time.Duration
+	interval      time.Duration
+	listen        string
+	cacheTTL      time.Duration
+	monitor       time.Duration
+	minDrop       int64
+	breakerErrors int
+	breakerPause  time.Duration
 }
 
 func parseFlags(args []string, output io.Writer) (options, error) {
@@ -39,6 +43,10 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	format := flags.String("format", "text", "report format: text, markdown, html or json")
 	period := flags.Duration("period", 0, "price trend window, e.g. 168h")
 	interval := flags.Duration("min-interval", 0, "minimum time between requests to one provider")
+	monitor := flags.Duration("monitor", 0, "delay between checks, e.g. 5m")
+	minDrop := flags.Int64("min-drop", 1, "minimum price drop in minor units during monitoring")
+	breakerErrors := flags.Int("breaker-errors", 0, "consecutive temporary failures before pausing a provider")
+	breakerPause := flags.Duration("breaker-pause", 30*time.Second, "pause before a probe request")
 	webhook := flags.String("webhook-url", "", "send alerts to a local HTTP endpoint")
 	configPath := flags.String("config", "", "path to JSON configuration")
 	productID := flags.String("product", "", "product ID to check")
@@ -80,6 +88,15 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 	if *cacheTTL < 0 || (*cacheTTL > 0 && *listen == "") {
 		return options{}, fmt.Errorf("--cache-ttl requires --listen and a non-negative duration")
 	}
+	if *breakerErrors < 0 || *breakerPause <= 0 {
+		return options{}, fmt.Errorf("breaker-errors must be non-negative and breaker-pause positive")
+	}
+	if *monitor < 0 || *minDrop < 1 || (*monitor == 0 && *minDrop != 1) {
+		return options{}, fmt.Errorf("use --monitor with a positive interval and --min-drop of at least 1")
+	}
+	if *monitor > 0 && (*listen != "" || *outputPath != "") {
+		return options{}, fmt.Errorf("--monitor writes to stdout and cannot be combined with --listen or --output")
+	}
 	if *historyPath == "" {
 		*historyPath = filepath.Join(filepath.Dir(*configPath), "history.jsonl")
 	}
@@ -118,6 +135,7 @@ func parseFlags(args []string, output io.Writer) (options, error) {
 		historyPath: *historyPath, notifyPath: *notifyPath, outputPath: *outputPath,
 		webhook: *webhook, period: *period, interval: *interval,
 		listen: *listen, cacheTTL: *cacheTTL,
+		monitor: *monitor, minDrop: *minDrop, breakerErrors: *breakerErrors, breakerPause: *breakerPause,
 	}, nil
 }
 

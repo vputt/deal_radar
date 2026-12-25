@@ -36,6 +36,7 @@ type ProductResult struct {
 	BestOffer *domain.Offer
 	Alerts    []Alert
 	Trend     *PriceTrend
+	Prices    []int64
 	Providers []ProviderResult
 	Status    Status
 }

@@ -113,6 +113,8 @@ func errorDetails(err error) (category string, status int, message string) {
 
 func sourceMessage(category string) string {
 	switch category {
+	case "circuit_open":
+		return "запросы к провайдеру временно приостановлены"
 	case "http_status":
 		return "сервер провайдера вернул ошибку"
 	case "timeout":

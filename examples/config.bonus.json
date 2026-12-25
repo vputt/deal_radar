@@ -1,0 +1,11 @@
+{
+  "timeoutMs": 1000,
+  "retryCount": 2,
+  "products": [
+    {"id": "headphones-x", "title": "Headphones X", "currency": "RUB", "targetPriceMinor": 700000}
+  ],
+  "providers": [
+    {"id": "provider-d", "adapter": "d", "url": "http://127.0.0.1:8000/provider-d/{productId}"},
+    {"id": "provider-a", "url": "http://127.0.0.1:8000/provider-a/{productId}?scenario=500"}
+  ]
+}

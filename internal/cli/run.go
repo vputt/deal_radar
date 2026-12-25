@@ -47,7 +47,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	sources, err := buildSources(cfg.Providers, client, opts.interval)
+	sources, err := buildSources(cfg.Providers, client, opts)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
@@ -69,21 +69,37 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		products = []domain.Product{product}
 	}
-	result, saveErr := r.check(ctx, products)
-	if saveErr != nil {
-		_, _ = fmt.Fprintln(stderr, saveErr)
+	return r.runChecks(ctx, products, stdout, stderr)
+}
+
+func (r runner) runChecks(ctx context.Context, products []domain.Product, stdout, stderr io.Writer) int {
+	for {
+		result, saveErr := r.check(ctx, products)
+		if r.opts.monitor > 0 && errors.Is(ctx.Err(), context.Canceled) {
+			return 0
+		}
+		if saveErr != nil {
+			_, _ = fmt.Fprintln(stderr, saveErr)
+		}
+		if ctx.Err() != nil || len(result.Products) == 0 {
+			return 1
+		}
+		if err := writeReport(r.opts, stdout, result); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if saveErr != nil || (r.opts.monitor == 0 && result.Status == app.StatusFailed) {
+			return 1
+		}
+		if r.opts.monitor == 0 {
+			return 0
+		}
+		select {
+		case <-ctx.Done():
+			return 0
+		case <-time.After(r.opts.monitor):
+		}
 	}
-	if ctx.Err() != nil || len(result.Products) == 0 {
-		return 1
-	}
-	if err := writeReport(opts, stdout, result); err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
-	}
-	if saveErr != nil || result.Status == app.StatusFailed {
-		return 1
-	}
-	return 0
 }
 
 type runner struct {
@@ -96,16 +112,28 @@ type runner struct {
 func (r runner) check(ctx context.Context, products []domain.Product) (app.RunResult, error) {
 	now := time.Now().UTC()
 	var trends map[string]*app.PriceTrend
-	var observe func(history.Entry)
+	var charts map[string][]int64
+	if r.opts.format == "html" {
+		charts = make(map[string][]int64, len(products))
+	}
 	if r.opts.period > 0 {
 		trends = make(map[string]*app.PriceTrend, len(products))
 		for _, p := range products {
 			trends[p.ID] = &app.PriceTrend{From: now.Add(-r.opts.period)}
 		}
-		observe = func(e history.Entry) {
-			if !e.Time.After(now) {
-				trends[e.ProductID].Add(e.Time, e.AmountMinor)
+	}
+	observe := func(e history.Entry) {
+		if (charts == nil && trends == nil) || e.Time.After(now) {
+			return
+		}
+		if trend := trends[e.ProductID]; trend != nil {
+			if e.Time.Before(trend.From) {
+				return
 			}
+			trend.Add(e.Time, e.AmountMinor)
+		}
+		if charts != nil {
+			charts[e.ProductID] = addPrice(charts[e.ProductID], e.AmountMinor)
 		}
 	}
 	prices, err := history.Latest(ctx, r.opts.historyPath, products, observe)
@@ -123,6 +151,12 @@ func (r runner) check(ctx context.Context, products []domain.Product) (app.RunRe
 	for i := range result.Products {
 		p := &result.Products[i]
 		p.Trend = trends[p.Product.ID]
+		if charts != nil {
+			p.Prices = charts[p.Product.ID]
+			if p.BestOffer != nil {
+				p.Prices = addPrice(p.Prices, p.BestOffer.Price.AmountMinor)
+			}
+		}
 		if p.Trend != nil && p.BestOffer != nil {
 			p.Trend.Add(now, p.BestOffer.Price.AmountMinor)
 		}
@@ -133,6 +167,16 @@ func (r runner) check(ctx context.Context, products []domain.Product) (app.RunRe
 			sendWebhook(ctx, r.client, r.opts.webhook, r.cfg.Timeout, result.Products))
 	}
 	return result, saveErr
+}
+
+// Для графика оставляем последние 64 наблюдения в порядке запусков
+func addPrice(prices []int64, price int64) []int64 {
+	const maxPoints = 64
+	if len(prices) == maxPoints {
+		copy(prices, prices[1:])
+		prices = prices[:maxPoints-1]
+	}
+	return append(prices, price)
 }
 
 func writeReport(opts options, stdout io.Writer, result app.RunResult) error {
@@ -194,7 +238,11 @@ func saveObservations(ctx context.Context, opts options, result *app.RunResult, 
 		if amount, ok := prices[history.Key{ProductID: p.Product.ID, Currency: best.Price.Currency}]; ok {
 			previous = &amount
 		}
-		p.Alerts = app.PriceAlerts(p.Product, best, previous)
+		if opts.monitor > 0 {
+			p.Alerts = app.MonitorAlerts(p.Product, best, previous, opts.minDrop)
+		} else {
+			p.Alerts = app.PriceAlerts(p.Product, best, previous)
+		}
 		entries = append(entries, history.Entry{
 			Time: result.GeneratedAt, ProductID: p.Product.ID,
 			ProviderID: best.ProviderID, AmountMinor: best.Price.AmountMinor, Currency: best.Price.Currency,

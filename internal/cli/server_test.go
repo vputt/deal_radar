@@ -38,6 +38,24 @@ func (s *testSource) Fetch(ctx context.Context, _ domain.Product) (app.FetchResu
 	return app.FetchResult{Attempts: 1}, nil
 }
 
+func TestMonitorStopsOnCancel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	synctest.Test(t, func(t *testing.T) {
+		src := &testSource{calls: 1}
+		r := runner{
+			opts:    options{historyPath: path, monitor: time.Minute},
+			sources: []app.Source{src},
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		time.AfterFunc(90*time.Second, cancel)
+		products := []domain.Product{{ID: "x", Title: "Item", Currency: "RUB"}}
+		if code := r.runChecks(ctx, products, io.Discard, io.Discard); code != 0 || src.calls != 3 {
+			t.Fatalf("code=%d calls=%d", code, src.calls)
+		}
+	})
+}
+
 func TestServerCheck(t *testing.T) {
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {

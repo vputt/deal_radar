@@ -28,6 +28,26 @@ func writeConfig(t *testing.T, url string, retry int, adapter string) string {
 	return path
 }
 
+func TestPagedReport(t *testing.T) {
+	server := httptest.NewServer(mockprovider.NewHandler())
+	defer server.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	data := fmt.Sprintf(`{"timeoutMs":2000,"retryCount":0,"products":[{"id":"headphones-x","title":"Headphones","currency":"RUB"}],"providers":[{"id":"provider-d","url":%q}]}`, server.URL+"/provider-d/{productId}")
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 2; i++ {
+		var out, diag bytes.Buffer
+		code := Run(t.Context(), []string{"--config", path, "--all", "--format", "html"}, &out, &diag)
+		if code != 0 || !strings.Contains(out.String(), "Лучшая цена — 689000") ||
+			!strings.Contains(out.String(), "699000") || !strings.Contains(out.String(), "попыток 2") ||
+			strings.Count(out.String(), "<circle ") != i {
+			t.Fatalf("code=%d stderr=%s report=%s", code, &diag, &out)
+		}
+	}
+}
+
 func TestRunSuccess(t *testing.T) {
 	server := httptest.NewServer(mockprovider.NewHandler())
 	defer server.Close()

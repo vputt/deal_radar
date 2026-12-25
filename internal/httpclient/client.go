@@ -22,6 +22,7 @@ type Client struct {
 	retryCount int
 	wait       func(context.Context, time.Duration) error
 	limit      func(context.Context) error
+	breaker    *breaker
 }
 
 // Response содержит тело ответа и число выполненных запросов
@@ -86,12 +87,18 @@ func (c *Client) Get(ctx context.Context, address string) (Response, error) {
 		if err := ctx.Err(); err != nil {
 			return Response{Attempts: attempts}, err
 		}
+		generation, allowed := c.breaker.allow()
+		if !allowed {
+			return Response{Attempts: attempts}, ErrCircuitOpen
+		}
 		if c.limit != nil {
 			if err := c.limit(ctx); err != nil {
+				c.breaker.record(ctx, generation, err)
 				return Response{Attempts: attempts}, err
 			}
 		}
 		result, err := c.getOnce(ctx, address)
+		opened := c.breaker.record(ctx, generation, err)
 		attempts += result.Attempts
 		result.Attempts = attempts
 		if err == nil {
@@ -100,10 +107,10 @@ func (c *Client) Get(ctx context.Context, address string) (Response, error) {
 		if parentErr := ctx.Err(); parentErr != nil {
 			return Response{Attempts: attempts}, errors.Join(parentErr, err)
 		}
-		if attempts > c.retryCount || !shouldRetry(err) {
+		if opened || attempts > c.retryCount || !shouldRetry(err) {
 			return Response{Attempts: attempts}, err
 		}
-		if err := c.wait(ctx, retryDelay); err != nil {
+		if err := c.wait(ctx, retryPause(err, attempts)); err != nil {
 			return Response{Attempts: attempts}, err
 		}
 	}
@@ -135,7 +142,8 @@ func (c *Client) getOnce(ctx context.Context, address string) (Response, error) 
 	}
 
 	if response.StatusCode != http.StatusOK {
-		err = errors.Join(&StatusError{StatusCode: response.StatusCode}, closeBody(response.Body))
+		status := &StatusError{StatusCode: response.StatusCode, retryAfter: response.Header.Get("Retry-After")}
+		err = errors.Join(status, closeBody(response.Body))
 		return result, requestError(ctx, attemptCtx, err)
 	}
 

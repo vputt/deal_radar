@@ -146,7 +146,7 @@ func TestNewHandlerRetry(t *testing.T) {
 func TestNewHandlerNotFoundAndMethod(t *testing.T) {
 	server := httptest.NewServer(NewHandler())
 	defer server.Close()
-	for _, path := range []string{"/provider-a/unknown", "/provider-b/unknown", "/provider-c/unknown", "/provider-d/headphones-x", "/provider-a/a%2Fb"} {
+	for _, path := range []string{"/provider-a/unknown", "/provider-b/unknown", "/provider-c/unknown", "/provider-e/headphones-x", "/provider-d/headphones-x?page=3", "/provider-a/a%2Fb"} {
 		status, _, _ := mockResponse(t, server.Client(), http.MethodGet, server.URL+path)
 		if status != http.StatusNotFound {
 			t.Errorf("%s: status=%d", path, status)

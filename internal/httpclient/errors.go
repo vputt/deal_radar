@@ -17,6 +17,7 @@ var (
 // StatusError сохраняет код ответа для обработки вызывающим кодом
 type StatusError struct {
 	StatusCode int
+	retryAfter string
 }
 
 func (e *StatusError) Error() string {

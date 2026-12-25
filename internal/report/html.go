@@ -4,10 +4,34 @@ import (
 	"dealradar/internal/app"
 	"html/template"
 	"io"
+	"slices"
 	"time"
 )
 
+type point struct {
+	X, Y  int
+	Price int64
+}
+
+func chart(prices []int64) []point {
+	low, high := slices.Min(prices), slices.Max(prices)
+	points := make([]point, len(prices))
+	for i, price := range prices {
+		x, y := 320, 60
+		if len(prices) > 1 {
+			x = 10 + i*620/(len(prices)-1)
+		}
+		if high > low {
+			y = 110 - int(100*float64(price-low)/float64(high-low))
+		}
+		points[i] = point{X: x, Y: y, Price: price}
+	}
+	return points
+}
+
 var htmlReport = template.Must(template.New("report").Funcs(template.FuncMap{
+	"chart":     chart,
+	"last":      func(prices []int64) int64 { return prices[len(prices)-1] },
 	"trend":     trendText,
 	"timestamp": func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 	"reason":    func(err error) string { _, _, message := errorDetails(err); return message },
@@ -28,6 +52,13 @@ table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:.6rem;bo
 {{else}}<p>Нет подходящих предложений</p>{{end}}
 {{with .Product.TargetPriceMinor}}<p>Целевая цена — {{.}}</p>{{end}}
 {{with .Trend}}<p>Динамика — {{trend .}}</p>{{end}}
+{{with .Prices}}{{$points := chart .}}
+<p>Лучшая цена по запускам · наблюдений {{len .}}</p>
+<svg viewBox="0 0 640 120" role="img" aria-label="Изменение лучшей цены по запускам" style="width:100%;background:#f3f6f7">
+<polyline fill="none" stroke="#086650" stroke-width="2" points="{{range $points}}{{.X}},{{.Y}} {{end}}"/>
+{{range $points}}<circle cx="{{.X}}" cy="{{.Y}}" r="3" fill="#086650"><title>{{.Price}}</title></circle>{{end}}
+</svg><small>Первая цена {{index . 0}} · последняя {{last .}}</small>
+{{end}}
 {{range .Alerts}}<p><strong>{{.Type}}</strong> · {{.ProviderID}} · {{.AmountMinor}} {{.Currency}}</p>{{end}}
 {{if .Offers}}<table><thead><tr><th>Источник</th><th>Товар</th><th>Цена</th><th>В наличии</th><th>Доставка, дней</th></tr></thead>
 <tbody>{{range .Offers}}<tr><td>{{.ProviderID}}</td><td><a href="{{.URL}}">{{.Title}}</a></td>

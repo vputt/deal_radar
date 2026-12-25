@@ -141,11 +141,13 @@ func decodeProvider(raw providerDTO) (ProviderConfig, error) {
 			adapter = "b"
 		case "provider-c":
 			adapter = "c"
+		case "provider-d":
+			adapter = "d"
 		}
 	} else if err := json.Unmarshal(raw.Adapter, &adapter); err != nil {
 		return ProviderConfig{}, fmt.Errorf("adapter: %w", err)
 	}
-	if adapter != "a" && adapter != "b" && adapter != "c" {
+	if adapter != "a" && adapter != "b" && adapter != "c" && adapter != "d" {
 		return ProviderConfig{}, fmt.Errorf("unknown or missing adapter for provider %q: %q", raw.ID, adapter)
 	}
 

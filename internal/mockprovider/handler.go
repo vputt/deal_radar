@@ -63,7 +63,7 @@ func NewHandler() http.Handler {
 		log.Printf("webhook: %s", body)
 		w.WriteHeader(http.StatusNoContent)
 	})
-	for _, providerID := range []string{"provider-a", "provider-b", "provider-c"} {
+	for _, providerID := range []string{"provider-a", "provider-b", "provider-c", "provider-d"} {
 		mux.HandleFunc("GET /"+providerID+"/{productId}", func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", http.MethodGet)
@@ -81,6 +81,19 @@ func NewHandler() http.Handler {
 				response, ok = b[productID]
 			case "provider-c":
 				response, ok = c[productID]
+			case "provider-d":
+				page := r.URL.Query().Get("page")
+				if base, found := b[productID]; found && (page == "" || page == "1" || page == "2") {
+					item := base.Items[0]
+					item.Seller = providerID
+					item.URL = strings.Replace(item.URL, "provider-b", providerID, 1)
+					if page == "2" {
+						item.Cost.Amount -= 10000
+						item.Shipping.Days++
+						item.URL += "?delivery=standard"
+					}
+					response, ok = responseD{Items: []itemB{item}, HasMore: page != "2"}, true
+				}
 			}
 			if !ok {
 				http.NotFound(w, r)
@@ -97,6 +110,8 @@ func NewHandler() http.Handler {
 					response = responseB{Items: []itemB{}}
 				case "provider-c":
 					response = responseC{Offers: []offerC{}}
+				case "provider-d":
+					response = responseD{Items: []itemB{}}
 				}
 			case "invalid":
 				w.Header().Set("Content-Type", "application/json")
@@ -105,6 +120,7 @@ func NewHandler() http.Handler {
 				}
 				return
 			case "429":
+				w.Header().Set("Retry-After", "1")
 				http.Error(w, "too many requests", http.StatusTooManyRequests)
 				return
 			case "500":

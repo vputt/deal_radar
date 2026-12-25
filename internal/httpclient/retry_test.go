@@ -26,6 +26,60 @@ func retryClient(t *testing.T, client *http.Client, retries int) *Client {
 	return result
 }
 
+func TestRetryPause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		statuses := []int{503, 500, 429, 429, 200}
+		transport := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			resp := &http.Response{StatusCode: statuses[0], Header: make(http.Header), Body: http.NoBody}
+			statuses = statuses[1:]
+			if len(statuses) == 2 {
+				resp.Header.Set("Retry-After", "3")
+			} else if len(statuses) == 1 {
+				resp.Header.Set("Retry-After", time.Now().UTC().Add(5*time.Second).Format(http.TimeFormat))
+			}
+			return resp, nil
+		})
+		client := retryClient(t, &http.Client{Transport: transport}, 4)
+		delays := []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 3 * time.Second, 5 * time.Second}
+		client.wait = func(_ context.Context, delay time.Duration) error {
+			if len(delays) == 0 || delay != delays[0] {
+				t.Fatalf("unexpected delay: %v", delay)
+			}
+			delays = delays[1:]
+			return nil
+		}
+		resp, err := client.Get(t.Context(), "http://example.test")
+		if err != nil || resp.Attempts != 5 || len(delays) != 0 {
+			t.Fatalf("attempts=%d err=%v", resp.Attempts, err)
+		}
+	})
+}
+
+func TestBreaker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		code := http.StatusServiceUnavailable
+		client := retryClient(t, &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: code, Body: http.NoBody}, nil
+		})}, 3).WithBreaker(2, time.Minute)
+		check := func(attempts int, blocked bool) {
+			t.Helper()
+			resp, err := client.Get(t.Context(), "http://example.test")
+			if resp.Attempts != attempts || errors.Is(err, ErrCircuitOpen) != blocked || (err == nil) != (code == 200 && !blocked) {
+				t.Fatalf("attempts=%d err=%v", resp.Attempts, err)
+			}
+		}
+		check(2, false)
+		check(0, true)
+		time.Sleep(time.Minute)
+		check(1, false)
+		check(0, true)
+		time.Sleep(time.Minute)
+		code = http.StatusOK
+		check(1, false)
+		check(1, false)
+	})
+}
+
 func TestIntervalIncludesRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		transport := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
