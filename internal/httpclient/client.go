@@ -110,8 +110,8 @@ func (c *Client) Get(ctx context.Context, address string) (Response, error) {
 		if opened || attempts > c.retryCount || !shouldRetry(err) {
 			return Response{Attempts: attempts}, err
 		}
-		if err := c.wait(ctx, retryPause(err, attempts)); err != nil {
-			return Response{Attempts: attempts}, err
+		if waitErr := c.wait(ctx, retryPause(err, attempts)); waitErr != nil {
+			return Response{Attempts: attempts}, waitErr
 		}
 	}
 }
